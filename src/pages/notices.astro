@@ -1,0 +1,39 @@
+---
+import Base from '../layouts/Base.astro';
+import Device from '../components/Device.astro';
+import { getEnv, u } from '../lib/env';
+import { KINDS, saveChoices, wantsOf, type Choices } from '../lib/notices';
+
+/** What this Person hears about, and how. */
+const env = getEnv();
+const viewer = Astro.locals.viewer!;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  await saveChoices(env.DB, viewer.id, Object.fromEntries(KINDS.map((k) => [k.kind, form.has(k.kind)])) as Choices);
+  return Astro.redirect(u('/notices?done=saved'), 303);
+}
+const { choices } = (await wantsOf(env.DB, [viewer.id])).get(viewer.id)!;
+const groups = [
+  { by: 'push', title: 'At once', lead: 'By notification. With none turned on, the last three come by email.' },
+  { by: 'email', title: 'By email', lead: '' },
+] as const;
+---
+
+<Base title="Notifications" walk={false}>
+  <h1 class="page">Notifications</h1>
+  <p class="page-lead">Yours alone; the rest of your Household choose for themselves.</p>
+  <section><h2 class="section">This device</h2><Device /></section>
+  <form method="post" class="lt-form">
+    {groups.map((g) => (
+      <fieldset class="pc-choices">
+        <legend>{g.title}</legend>
+        {g.lead && <p class="small lt-muted">{g.lead}</p>}
+        {KINDS.filter((k) => k.by === g.by).map((k) => (
+          <label class="pc-check"><input type="checkbox" name={k.kind} checked={choices[k.kind]} /><span>{k.label}<span class="small lt-muted">{k.hint}</span></span></label>
+        ))}
+      </fieldset>
+    ))}
+    {Astro.url.searchParams.get('done') && <div class="lt-callout lt-tone-success" data-notice="success">Saved.</div>}
+    <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">Save</button></div>
+  </form>
+</Base>

@@ -1,0 +1,32 @@
+---
+import Base from '../layouts/Base.astro';
+import { getEnv } from '../lib/env';
+import { safeNext } from '../lib/next';
+import { clean, foundHousehold } from '../lib/data';
+
+/** Someone's first time here: found a Household, or be sent a link to theirs. */
+const viewer = Astro.locals.viewer!;
+const next = safeNext(Astro.url.searchParams.get('next'));
+if (Astro.locals.household) return Astro.redirect(next, 302);
+let error: string | null = null;
+if (Astro.request.method === 'POST') {
+  const name = clean((await Astro.request.formData()).get('name'), 60);
+  if (!name) error = 'Give your Household a name.';
+  else {
+    await foundHousehold(getEnv().DB, viewer.id, name);
+    return Astro.redirect(next, 303);
+  }
+}
+const surname = viewer.name.trim().split(/\s+/).slice(1).pop();
+---
+
+<Base title="Your Household" walk={false}>
+  <h1 class="page">Who lives with you?</h1>
+  <p class="page-lead">In Paying Calls it is Households that receive, and friends who call. First, name yours.</p>
+  {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+  <form method="post" class="lt-form pc-narrow">
+    <label class="lt-label"><span>Your Household's name</span><input class="lt-field" type="text" name="name" maxlength="60" value={surname ? `The ${surname}${/(s|x|z|ch|sh)$/i.test(surname) ? 'es' : 's'}` : ''} required /></label>
+    <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">That's us</button></div>
+  </form>
+  <p class="small lt-muted">Does someone you live with already have one here? Ask them for the link to join it instead. You can belong to only one.</p>
+</Base>

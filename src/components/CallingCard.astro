@@ -1,0 +1,11 @@
+---
+import type { Fold } from '../lib/data';
+/** The Card itself: a name in script, a Household, and a corner turned down. The one flourish (docs/adr/0001). */
+interface Props { name: string; household?: string | null; fold: Fold }
+const { name, household, fold } = Astro.props;
+---
+
+<span class="pc-card" data-fold={fold === 'none' ? undefined : fold}>
+  <span class:list={['pc-card-name', { long: name.length > 12, longer: name.length > 20 }]}>{name}</span>
+  {household && household !== name && <span class="pc-card-house">{household}</span>}
+</span>

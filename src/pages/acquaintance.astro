@@ -1,0 +1,54 @@
+---
+import Base from '../layouts/Base.astro';
+import { getEnv, u } from '../lib/env';
+import { me } from '../lib/acts';
+import { clean, createSociety, nowSeconds, societiesOf, visibleHouseholds } from '../lib/data';
+import { dayWords, local } from '../lib/time';
+
+/** Everyone we can see and who can see us, and the Societies we share. */
+const env = getEnv();
+const { household } = me(Astro.locals);
+const db = env.DB;
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const name = clean((await Astro.request.formData()).get('name'), 60);
+  if (!name) error = 'Give the Society a name.';
+  else return Astro.redirect(u(`/societies/${await createSociety(db, household.id, name)}`), 303);
+}
+const households = await visibleHouseholds(db, household.id);
+const { joined, invited } = await societiesOf(db, household.id);
+const today = local(nowSeconds()).day;
+const done = Astro.url.searchParams.get('done');
+---
+
+<Base title="Acquaintance">
+  <h1 class="page">Acquaintance</h1>
+  <p class="page-lead">These Households see your At Homes and where to find you, and you see theirs. Nobody else does.</p>
+  {done === 'parted' && <div class="lt-callout lt-tone-success" data-notice="info">You are no longer acquainted.</div>}
+  {done === 'left' && <div class="lt-callout lt-tone-success" data-notice="info">You have left the Society.</div>}
+  {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+
+  <section>
+    <h2 class="section">Households</h2>
+    {households.map((h) => (
+      <div class="lt-item">
+        <div class="lt-item-main"><a class="pc-name" href={u(`/households/${h.id}`)}>{h.name}</a><div class="small lt-muted">{h.acquainted ? 'Acquainted' : 'Through a Society'}{h.awayUntil && `, not at home until ${dayWords(h.awayUntil, today)}`}.</div></div>
+        <a class="lt-btn lt-btn-ghost" href={u(`/households/${h.id}#card`)}>Leave a Card</a>
+      </div>
+    ))}
+    {households.length === 0 && <p class="lt-muted">None yet.</p>}
+    <p>To be acquainted with someone new, send them <a href={u('/household#links')}>your Household's link</a>. They leave a Card, and you return it.</p>
+  </section>
+
+  <section>
+    <h2 class="section">Societies</h2>
+    <p class="small lt-muted">A group of Households who all receive one another. Each accepts once, instead of trading Cards with every other.</p>
+    {invited.map((s) => <div class="lt-item"><div class="lt-item-main"><a class="pc-name" href={u(`/societies/${s.id}`)}>{s.name}</a><div class="small lt-muted">You are invited.</div></div><a class="lt-btn" href={u(`/societies/${s.id}`)}>See it</a></div>)}
+    {joined.map((s) => <div class="lt-item"><div class="lt-item-main"><a class="pc-name" href={u(`/societies/${s.id}`)}>{s.name}</a>{s.organizerId === household.id && <div class="small lt-muted">Yours to organize.</div>}</div></div>)}
+    <form method="post" class="lt-form pc-narrow">
+      <label class="lt-label"><span>Start one</span><input class="lt-field" type="text" name="name" maxlength="60" placeholder="Chestnut Street society" required /></label>
+      <div class="lt-actions"><button class="lt-btn" type="submit">Start a Society</button></div>
+    </form>
+  </section>
+</Base>

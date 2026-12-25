@@ -1,0 +1,170 @@
+/* Paying Calls' own look (docs/adr/0001): the kit's shell and Liquid Textile underneath,
+   then paper-and-ink tokens over the lol skin, the engraved finish for the components
+   this Tool uses, and last the Tool's own pieces. Nothing in the kit is changed. The
+   finish is `data-finish="engraved"`, set in src/layouts/Base.astro.
+   The rules of it: no shadow, weave, pill or ornament; one hairline; one face, in
+   sentence case; the main action a solid block of ink. The Card is the only flourish. */
+@import '@swavely-lol/kit/styles/shell.css';
+@import '@fontsource/libre-baskerville/400.css';
+@import '@fontsource/libre-baskerville/700.css';
+@import '@fontsource/pinyon-script/400.css';
+
+/* ---------------------------------------------------------------- paper and ink */
+:root {
+  --lt-font: 'Libre Baskerville', Baskerville, 'Iowan Old Style', Georgia, serif;
+  --lt-font-display: var(--lt-font);
+  --lt-radius-control: 0px;
+  --lt-radius-panel: 0px;
+  --lt-btn-font: 0.8125rem;
+}
+[data-theme='light'] {
+  --lt-color-bg: #f1ede3; --lt-color-surface: #f6f3ea; --lt-color-raised: #fbf9f3;
+  --lt-color-text: #1d2230; --lt-color-text-muted: #565a66;
+  --lt-color-border: #d8d2c2; --lt-color-border-strong: #a9a290;
+  --lt-color-primary: #1f4470; --lt-color-primary-hover: #183759; --lt-color-on-primary: #ffffff;
+  --lt-color-accent: #a4301f; --lt-color-on-accent: #ffffff;
+  --lt-color-error: #a3271f; --lt-color-on-error: #ffffff;
+  --lt-color-success: #3d6b3a; --lt-color-on-success: #ffffff;
+  --lt-color-overlay: rgba(28, 39, 51, 0.05); --lt-color-overlay-hover: rgba(28, 39, 51, 0.09);
+  --lt-color-selected: rgba(28, 39, 51, 0.09); --lt-color-scrim: rgba(28, 39, 51, 0.42);
+  --lt-ink: #1d2230; --lt-canvas: #f1ede3;
+  --pc-stock: #fbf9f3; --pc-stock-edge: #1d2230; --pc-stock-ink: #1c2733; --pc-stock-back: #e6dfcc;
+}
+[data-theme='dark'] {
+  --lt-color-bg: #131a24; --lt-color-surface: #1a2330; --lt-color-raised: #222d3c;
+  --lt-color-text: #ebe5d6; --lt-color-text-muted: #a3adb8;
+  --lt-color-border: #2a3545; --lt-color-border-strong: #3d4b5e;
+  --lt-color-primary: #9dbfe0; --lt-color-primary-hover: #b8d2ea; --lt-color-on-primary: #131a24;
+  --lt-color-accent: #f0907f; --lt-color-on-accent: #131a24;
+  --lt-color-error: #f0786c; --lt-color-on-error: #131a24;
+  --lt-color-success: #9cc592; --lt-color-on-success: #131a24;
+  --lt-color-overlay: rgba(235, 229, 214, 0.04); --lt-color-overlay-hover: rgba(235, 229, 214, 0.08);
+  --lt-color-selected: rgba(235, 229, 214, 0.1); --lt-color-scrim: rgba(6, 9, 14, 0.62);
+  --lt-ink: #ebe5d6; --lt-canvas: #131a24;
+  --pc-stock: #efe7d4; --pc-stock-edge: #1c2733; --pc-stock-ink: #1c2733; --pc-stock-back: #d5cab0;
+}
+
+/* ------------------------------------------------------------- the engraved finish */
+[data-finish='engraved'] body { font-size: 0.9375rem; line-height: 1.6; }
+[data-finish='engraved'] :is(h1, h2, h3) { font-family: var(--lt-font); font-weight: 400; letter-spacing: 0; font-variation-settings: normal; }
+
+[data-finish='engraved'] .lt-btn {
+  min-height: 44px; border: 1px solid var(--lt-color-text); border-radius: 0; box-shadow: none; transform: none;
+  background: transparent; color: var(--lt-color-text); font-weight: 400; text-decoration: none; white-space: nowrap;
+}
+[data-finish='engraved'] .lt-btn:hover:not(:disabled) { background: var(--lt-color-overlay-hover); }
+[data-finish='engraved'] .lt-btn-primary { background: var(--lt-color-text); color: var(--lt-color-bg); }
+[data-finish='engraved'] .lt-btn-primary:hover:not(:disabled) { background: var(--lt-color-text); opacity: 0.88; }
+[data-finish='engraved'] .lt-btn-danger { border-color: var(--lt-color-accent); color: var(--lt-color-accent); }
+[data-finish='engraved'] .lt-btn-ghost { border-color: transparent; border-inline-width: 0; padding-inline: 0; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+[data-finish='engraved'] .lt-btn-ghost:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }
+[data-finish='engraved'] .lt-btn-icon { min-width: 44px; text-decoration: none; }
+
+[data-finish='engraved'] .lt-field {
+  width: 100%; min-height: 44px; border: 1px solid var(--lt-color-border-strong); border-radius: 0; box-shadow: none;
+  background: var(--lt-color-raised); color: var(--lt-color-text); font-family: var(--lt-font);
+}
+[data-finish='engraved'] .lt-label { font-weight: 400; }
+[data-finish='engraved'] .lt-label > span:first-child { font-size: var(--lt-text-sm); }
+
+[data-finish='engraved'] .lt-callout {
+  margin: 0 0 1.25rem; padding: 0.65rem 0; border: 0; border-block: 1px solid var(--lt-color-text); border-radius: 0; box-shadow: none; background: none; color: var(--lt-color-text);
+}
+[data-finish='engraved'] .lt-callout.lt-tone-error { border-color: var(--lt-color-error); color: var(--lt-color-error); }
+
+[data-finish='engraved'] .lt-popover { border: 1px solid var(--lt-color-text); border-radius: 0; box-shadow: none; background: var(--lt-color-raised); }
+[data-finish='engraved'] .lt-menu-item { border-radius: 0; min-height: 44px; }
+
+[data-finish='engraved'] .lt-item { flex-wrap: wrap; gap: 0.4rem 1rem; padding: 0.7rem 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+[data-finish='engraved'] .lt-item + .lt-item { border-top: 1px solid var(--lt-color-border); }
+[data-finish='engraved'] .lt-item-main { flex: 1 1 12rem; min-width: 0; }
+
+[data-finish='engraved'] .home-link { font-weight: 400; font-size: var(--lt-text-sm); min-height: 24px; }
+[data-finish='engraved'] .home-link .home-tool { font-weight: 400; }
+
+/* ------------------------------------------------------------ the page's own setting */
+.shell > main { max-width: 640px; padding-top: 4rem; }
+main a:not(.lt-btn) { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+main a.pc-name, h2.section a { text-decoration-color: var(--lt-color-border-strong); }
+main p { margin: 0 0 0.9rem; }
+main section { margin-top: 1.75rem; padding-top: 1.1rem; border-top: 1px solid var(--lt-color-border-strong); }
+main section.pc-first { border-top-color: var(--lt-color-text); margin-top: 1rem; }
+h1.page { font-size: 1.9rem; line-height: 1.2; overflow-wrap: anywhere; }
+.pc-lead { margin-block: 0.75rem 1.5rem; }
+.pc-after { margin-top: 1.25rem; }
+.page-lead { font-size: var(--lt-text-sm); margin-bottom: 1rem; }
+h2.section { margin: 0 0 0.6rem; font-size: 1.15rem; }
+main h3 { margin: 1.1rem 0 0.3rem; font-size: 0.95rem; }
+.lt-form { display: grid; gap: 0.9rem; }
+.lt-form p { margin: 0; }
+.pc-narrow { max-width: 24rem; }
+.pc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
+.pc-state { font-size: 1.15rem; line-height: 1.45; }
+.pc-lines { white-space: pre-line; }
+.pc-name { font-size: 1rem; }
+.row { gap: 0.4rem 1.1rem; }
+form.pc-narrow { margin-top: 0.75rem; }
+
+.pc-nav { display: flex; flex-wrap: wrap; gap: 0 1.1rem; margin: 0 0 1.4rem; font-size: 0.8125rem; }
+main .pc-nav a { display: inline-flex; align-items: center; min-height: 40px; color: var(--lt-color-text-muted); text-decoration: none; }
+main .pc-nav a:hover { color: var(--lt-color-text); }
+main .pc-nav a[aria-current] { color: var(--lt-color-text); text-decoration: underline; }
+
+.pc-link { display: flex; gap: 0.6rem; }
+.pc-link .lt-field { flex: 1; min-width: 0; font-size: var(--lt-text-sm); }
+details.edit { margin-top: 1rem; }
+details.edit > summary { cursor: pointer; font-size: var(--lt-text-sm); color: var(--lt-color-text-muted); min-height: 32px; }
+
+.pc-check { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.4rem 0; cursor: pointer; }
+.pc-check input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0.2rem 0 0; accent-color: var(--lt-color-text); }
+.pc-check span > span { display: block; }
+.pc-choices, .pc-folds { margin: 0; padding: 0; border: 0; min-width: 0; }
+.pc-choices { margin-top: 1rem; }
+.pc-choices legend { padding: 0; font-size: 1.15rem; }
+.pc-folds legend { padding: 0 0 0.6rem; font-size: var(--lt-text-sm); }
+
+.pc-steps { margin: 0 0 1rem; padding: 0; list-style: none; counter-reset: step; }
+.pc-steps li { display: flex; gap: 0.9rem; padding: 0.75rem 0; counter-increment: step; }
+.pc-steps li + li { border-top: 1px solid var(--lt-color-border); }
+.pc-steps li::before { content: counter(step) '.'; flex: none; font-size: 1.15rem; line-height: 1.35; }
+.pc-steps svg { vertical-align: -0.2em; }
+.pc-after { margin-top: 1.5rem; }
+
+/* ---------------------------------------------- the Card, and the corner turned down */
+.pc-cards { display: flex; flex-wrap: wrap; gap: 0.9rem; }
+.pc-card {
+  position: relative; box-sizing: border-box; flex: none; width: 164px; height: 96px; padding: 10px 12px;
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: var(--pc-stock); color: var(--pc-stock-ink); border: 1px solid var(--pc-stock-edge); text-align: center;
+}
+.pc-card-name { max-width: 100%; font-family: 'Pinyon Script', 'Snell Roundhand', cursive; font-size: 25px; line-height: 1.05; overflow-wrap: anywhere; }
+.pc-card-name.long { font-size: 21px; }
+.pc-card-name.longer { font-size: 17px; }
+.pc-card-house { max-width: 100%; font-size: 10px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-card[data-fold]::after { content: ''; position: absolute; width: 25px; height: 25px; box-sizing: border-box; --f: var(--pc-stock-edge) calc(50% - 0.5px), var(--pc-stock-edge) calc(50% + 0.6px), var(--pc-stock-back) calc(50% + 0.6px); }
+.pc-card[data-fold='visit'] { clip-path: polygon(24px 0, 100% 0, 100% 100%, 0 100%, 0 24px); }
+.pc-card[data-fold='visit']::after { top: -1px; left: -1px; background: linear-gradient(135deg, transparent calc(50% - 0.5px), var(--f)); border: solid var(--pc-stock-edge); border-width: 0 1px 1px 0; }
+.pc-card[data-fold='congratulation'] { clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 0 100%); }
+.pc-card[data-fold='congratulation']::after { top: -1px; right: -1px; background: linear-gradient(225deg, transparent calc(50% - 0.5px), var(--f)); border: solid var(--pc-stock-edge); border-width: 0 0 1px 1px; }
+.pc-card[data-fold='condolence'] { clip-path: polygon(0 0, 100% 0, 100% 100%, 24px 100%, 0 calc(100% - 24px)); }
+.pc-card[data-fold='condolence']::after { bottom: -1px; left: -1px; background: linear-gradient(45deg, transparent calc(50% - 0.5px), var(--f)); border: solid var(--pc-stock-edge); border-width: 1px 1px 0 0; }
+.pc-card[data-fold='leave'] { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%); }
+.pc-card[data-fold='leave']::after { bottom: -1px; right: -1px; background: linear-gradient(315deg, transparent calc(50% - 0.5px), var(--f)); border: solid var(--pc-stock-edge); border-width: 1px 0 0 1px; }
+
+.pc-folds { display: flex; flex-wrap: wrap; gap: 1rem 0.9rem; }
+.pc-folds legend { float: left; width: 100%; }
+.pc-folds label { position: relative; display: flex; flex-direction: column; width: 164px; cursor: pointer; }
+.pc-folds input { position: absolute; opacity: 0; width: 164px; height: 96px; margin: 0; cursor: pointer; }
+.pc-folds .pc-card { margin-bottom: 0.4rem; opacity: 0.6; }
+.pc-folds input:checked + .pc-card { opacity: 1; }
+.pc-folds input:checked ~ .pc-fold-name { text-decoration: underline; text-underline-offset: 3px; }
+.pc-folds input:checked ~ .pc-fold-name::after { content: ' ✓'; }
+.pc-folds input:focus-visible ~ .pc-fold-name { outline: 2px solid var(--lt-color-primary); outline-offset: 2px; }
+.pc-salver-item .row { margin: 0.3rem 0 0; }
+
+@media (max-width: 430px) {
+  .pc-nav { justify-content: space-between; gap: 0 0.4rem; font-size: 0.78rem; }
+  .pc-folds { gap: 1rem 0.6rem; }
+  .pc-folds label, .pc-folds input { width: calc(50vw - 1.5rem); }
+  .pc-folds .pc-card { width: 100%; }
+}

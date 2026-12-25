@@ -1,0 +1,116 @@
+---
+import Base from '../layouts/Base.astro';
+import CopyLink from '../components/CopyLink.astro';
+import { getEnv, hubUrl, u } from '../lib/env';
+import { me, namesOf, part } from '../lib/acts';
+import { addMember, clean, membersOf, replaceLink, toMode, updateHousehold } from '../lib/data';
+
+/** Our own Household: its name and Direction, who is in it, its two links, and leaving it. */
+const env = getEnv();
+const { viewer, household } = me(Astro.locals);
+const db = env.DB;
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = form.get('action');
+  const person = String(form.get('person') ?? '');
+  let done = 'saved';
+  if (action === 'save') {
+    const name = clean(form.get('name'), 60);
+    if (!name) error = 'Your Household needs a name.';
+    else await updateHousehold(db, household.id, { name, direction: clean(form.get('direction'), 500) || null, defaultMode: toMode(form.get('mode')) });
+  } else if (action === 'list') {
+    if (!viewer.manages.includes(person)) error = 'You can only list someone you look after.';
+    else if (!(await addMember(db, household.id, person, false))) error = 'They are listed in a Household already.';
+  } else if (action === 'remove') {
+    if ((await membersOf(db, household.id)).some((m) => m.personId === person)) await part(env, household, person);
+    if (person === viewer.id) return Astro.redirect(u('/found'), 303);
+    done = 'removed';
+  } else if (action === 'replace') {
+    await replaceLink(db, household.id, form.get('kind') === 'member' ? 'member' : 'card');
+    done = 'replaced';
+  }
+  if (!error) return Astro.redirect(u(`/household?done=${done}`), 303);
+}
+
+const members = await membersOf(db, household.id);
+const listable = viewer.manages.filter((id) => !members.some((m) => m.personId === id));
+const name = await namesOf(env, [...members.map((m) => m.personId), ...listable]);
+const last = members.filter((m) => m.acts).length === 1;
+const origin = Astro.url.origin;
+const done = Astro.url.searchParams.get('done');
+const said: Record<string, string> = { saved: 'Saved.', removed: 'Taken off.', replaced: 'There is a new link; the old one goes nowhere.' };
+---
+
+<Base title="Household">
+  <h1 class="page">{household.name}</h1>
+  <p class="page-lead">Everyone here who signs in has an equal say.</p>
+  {done && said[done] && <div class="lt-callout lt-tone-success" data-notice="success">{said[done]}</div>}
+  {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+
+  <section class="pc-first">
+    <form method="post" class="lt-form pc-narrow">
+      <input type="hidden" name="action" value="save" />
+      <label class="lt-label"><span>Name</span><input class="lt-field" type="text" name="name" maxlength="60" value={household.name} required /></label>
+      <label class="lt-label"><span>Where to find us <span class="lt-optional">(optional)</span></span>
+        <textarea class="lt-field" name="direction" rows="3" maxlength="500" placeholder="412 Chestnut St, side door. Park on the street.">{household.direction ?? ''}</textarea>
+      </label>
+      <p class="small lt-muted">Only Households you are acquainted with, or share a Society with, can read it.</p>
+      <label class="lt-label"><span>Usually, friends may</span>
+        <select class="lt-field" name="mode"><option value="drop-in" selected={household.defaultMode === 'drop-in'}>Drop in</option><option value="ask-first" selected={household.defaultMode === 'ask-first'}>Ask first</option></select>
+      </label>
+      <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">Save</button></div>
+    </form>
+  </section>
+
+  <section>
+    <h2 class="section">Who lives here</h2>
+    {members.map((m) => (
+      <div class="lt-item">
+        <div class="lt-item-main"><div>{name(m.personId)}{m.personId === viewer.id && ' (you)'}</div>{!m.acts && <div class="small lt-muted">Listed only; does not sign in.</div>}</div>
+        {m.personId !== viewer.id && (
+          <form method="post" onsubmit={`return confirm(${JSON.stringify(`Take ${name(m.personId)} off your Household?`)})`}><input type="hidden" name="action" value="remove" /><input type="hidden" name="person" value={m.personId} /><button class="lt-btn lt-btn-ghost" type="submit">Take off</button></form>
+        )}
+      </div>
+    ))}
+    {listable.length > 0 && (
+      <form method="post" class="lt-form pc-narrow">
+        <input type="hidden" name="action" value="list" />
+        <label class="lt-label"><span>Someone you look after</span><select class="lt-field" name="person">{listable.map((id) => <option value={id}>{name(id)}</option>)}</select></label>
+        <div class="lt-actions"><button class="lt-btn" type="submit">List them here</button></div>
+      </form>
+    )}
+  </section>
+
+  <section id="links">
+    <h2 class="section">Links</h2>
+    <h3>For friends</h3>
+    <p class="small lt-muted">Whoever has it can leave a first Card. They see only your Household's name until you return it. They need no account to begin.</p>
+    <CopyLink href={origin + u(`/c/${household.cardLink}`)} label="Link for friends" text={`Come and be acquainted with ${household.name}`} />
+    <h3>For someone you live with</h3>
+    <p class="small lt-muted">Whoever opens it can join your Household and do all that you can, so send it to nobody else.</p>
+    <CopyLink href={origin + u(`/h/${household.memberLink}`)} label="Link to join this Household" text={`Join ${household.name} on Paying Calls`} />
+    <details class="edit">
+      <summary>Replace a link that got out</summary>
+      <div class="row">
+        <form method="post"><input type="hidden" name="action" value="replace" /><input type="hidden" name="kind" value="card" /><button class="lt-btn" type="submit">New link for friends</button></form>
+        <form method="post"><input type="hidden" name="action" value="replace" /><input type="hidden" name="kind" value="member" /><button class="lt-btn" type="submit">New link to join</button></form>
+      </div>
+    </details>
+  </section>
+
+  <section>
+    <h2 class="section">Notifications</h2>
+    <p><a href={u('/notices')}>Choose what you hear about</a>, and set up this device.</p>
+  </section>
+
+  <section id="leave">
+    <h2 class="section">Leave</h2>
+    <p class="small lt-muted">{last ? 'You are the last who signs in, so the Household ends with you: its At Homes, its Salver and its place in every Society are deleted.' : 'The rest of the Household carries on without you.'} Your account on <a href={hubUrl(env, '/')}>swavely.lol</a> is not touched.</p>
+    <form method="post" onsubmit={`return confirm(${JSON.stringify(last ? 'End this Household and delete all of it?' : 'Leave this Household?')})`}>
+      <input type="hidden" name="action" value="remove" /><input type="hidden" name="person" value={viewer.id} />
+      <button class="lt-btn lt-btn-danger" type="submit">{last ? 'End the Household' : 'Leave the Household'}</button>
+    </form>
+  </section>
+</Base>

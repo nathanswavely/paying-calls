@@ -1,0 +1,19 @@
+---
+import { FOLDS, type Fold } from '../lib/data';
+import CallingCard from './CallingCard.astro';
+/** Which corner to turn down. Radio buttons drawn as the Cards they would leave. */
+interface Props { name: string; household: string; picked?: Fold }
+const { name, household, picked = 'none' } = Astro.props;
+---
+
+<fieldset class="pc-folds">
+  <legend>What does it say?</legend>
+  {FOLDS.map((f) => (
+    <label>
+      <input type="radio" name="fold" value={f.fold} checked={f.fold === picked} />
+      <CallingCard name={name} household={household} fold={f.fold} />
+      <span class="pc-fold-name">{f.name}</span>
+      <span class="lt-muted fine">{f.means}</span>
+    </label>
+  ))}
+</fieldset>

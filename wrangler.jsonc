@@ -1,0 +1,54 @@
+// Paying Calls at swavely.lol/calls (swavely-lol ADR-0001).
+//
+// An Astro server build on a Cloudflare Worker. Its route is more specific than the
+// Hub's swavely.lol/*, so Cloudflare sends /calls and everything under it here. Who is
+// signed in comes from the Hub over the HUB service binding (its HubApi entrypoint);
+// the Hub also sends every email. Deploy the Hub first: this binding names it.
+//
+// One secret, for web push (docs/adr/0002): VAPID_PRIVATE_KEY, made with `npm run vapid`
+// and set with `wrangler secret put VAPID_PRIVATE_KEY`. Without it everything still
+// works, and what would have been a push goes by email instead.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "paying-calls",
+  // The main Cloudflare account, which holds the swavely.lol zone.
+  "account_id": "98521ca2e365abe021315e836c0a31ed",
+  // The adapter's own entrypoint plus a scheduled handler (src/worker.ts).
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "routes": [
+    { "pattern": "swavely.lol/calls*", "zone_name": "swavely.lol" }
+  ],
+
+  "observability": { "enabled": true },
+
+  // Every five minutes, since "At Home now" is no use an hour late (src/worker.ts).
+  // Locally, GET /cdn-cgi/handler/scheduled runs it once.
+  "triggers": { "crons": ["*/5 * * * *"] },
+
+  "services": [
+    { "binding": "HUB", "service": "swavely-lol", "entrypoint": "HubApi" }
+  ],
+
+  "vars": {
+    // The public half of the push key pair; the browser needs it to subscribe. It came
+    // from `npm run vapid`; its other half is the secret.
+    "VAPID_PUBLIC_KEY": "BHoars7pbZOOO1P5vMIEvRrLKNTsyvGfXEML7oTLuS6vILDVWiR16iQvVrMPc5aqvuqkreMfPkE5PkIzT6JuZ7M"
+  },
+
+  // Households, At Homes, Calls, Cards and Societies (migrations/). Locally the
+  // Vite plugin provides one under .wrangler/state.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "paying-calls",
+      "database_id": "f0981383-bb8d-455b-a177-158b1d8a293f",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

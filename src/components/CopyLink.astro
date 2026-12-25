@@ -1,0 +1,24 @@
+---
+/** A link to send, and a button that shares it on a phone or copies it elsewhere. */
+interface Props { href: string; label: string; text: string }
+const { href, label, text } = Astro.props;
+---
+
+<div class="pc-link">
+  <input class="lt-field" type="text" value={href} readonly aria-label={label} onfocus="this.select()" />
+  <button class="lt-btn" type="button" data-share={href} data-text={text}>Send it</button>
+</div>
+
+<script>
+  document.addEventListener('click', async (e) => {
+    const b = (e.target as Element).closest?.<HTMLButtonElement>('button[data-share]');
+    if (!b) return;
+    const url = b.dataset.share!;
+    if (matchMedia('(pointer: coarse)').matches && navigator.share) {
+      try { await navigator.share({ url, text: b.dataset.text }); } catch {}
+      return;
+    }
+    try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; } catch { b.previousElementSibling instanceof HTMLInputElement && b.previousElementSibling.select(); }
+    setTimeout(() => (b.textContent = 'Send it'), 2000);
+  });
+</script>

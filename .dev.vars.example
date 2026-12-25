@@ -1,0 +1,6 @@
+HUB_ORIGIN=http://localhost:4331
+# Milliseconds to add to every database call, to feel production's round trips (the kit's dev-latency).
+DEV_DB_LATENCY_MS=15
+# Web push, optional: `npm run vapid` prints a pair. Without them, email stands in.
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=

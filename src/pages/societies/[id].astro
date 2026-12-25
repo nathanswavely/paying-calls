@@ -1,0 +1,124 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getEnv, u } from '../../lib/env';
+import { me } from '../../lib/acts';
+import { acceptSociety, clean, getSociety, invite, leaveSociety, mayInvite, renameSociety } from '../../lib/data';
+import { later, tellCalledOff, tellInvited, tellJoined } from '../../lib/notices';
+
+/** A Society: who is in it, an invitation to accept, and, for its organizer, whom to bring in. */
+const env = getEnv();
+const { household } = me(Astro.locals);
+const db = env.DB;
+const id = Astro.params.id ?? '';
+const here = u(`/societies/${id}`);
+const s = await getSociety(db, id, household.id);
+if (!s) Astro.response.status = 404;
+const organizes = s?.society.organizerId === household.id;
+let error: string | null = null;
+
+if (s && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = form.get('action');
+  let done = '';
+  if (action === 'accept') {
+    if (await acceptSociety(db, id, household.id)) later(tellJoined(env, s.society, household, s.households.filter((h) => h.accepted).map((h) => h.id)));
+    done = 'joined';
+  } else if (action === 'leave') {
+    later(tellCalledOff(env, await leaveSociety(db, id, household.id)));
+    return Astro.redirect(u('/acquaintance?done=left'), 303);
+  } else if (organizes && action === 'invite') {
+    const asked = await invite(db, household.id, id, form.getAll('household').map(String));
+    if (!asked.length) error = 'Pick at least one Household.';
+    else later(tellInvited(env, s.society, household, asked));
+    done = 'invited';
+  } else if (organizes && action === 'take-out') {
+    const other = String(form.get('household') ?? '');
+    if (other !== household.id && s.households.some((h) => h.id === other)) later(tellCalledOff(env, await leaveSociety(db, id, other)));
+    done = 'out';
+  } else if (organizes && action === 'rename') {
+    const name = clean(form.get('name'), 60);
+    if (!name) error = 'Give the Society a name.';
+    else await renameSociety(db, id, name);
+    done = 'renamed';
+  }
+  if (!error) return Astro.redirect(done ? `${here}?done=${done}` : here, 303);
+}
+const candidates = organizes ? await mayInvite(db, household.id, id) : [];
+const organizer = s?.households.find((h) => h.id === s.society.organizerId);
+const done = Astro.url.searchParams.get('done');
+const said: Record<string, string> = { joined: 'You are in. Their At Homes are on your week now.', invited: 'Asked. Each Household accepts once.', out: 'Taken out.', renamed: 'Renamed.' };
+---
+
+{!s ? (
+  <Base title="Not found"><h1 class="page">Nothing here</h1><p>That Society has ended, or you are not in it. <a href={u('/acquaintance')}>See who you know</a>.</p></Base>
+) : (
+  <Base title={s.society.name}>
+    <h1 class="page">{s.society.name}</h1>
+    <p class="page-lead">{organizes ? 'Yours to organize.' : `Organized by ${organizer?.name}.`}</p>
+    {done && said[done] && <div class="lt-callout lt-tone-success" data-notice="success">{said[done]}</div>}
+    {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+
+    {!s.accepted && (
+      <section class="pc-first">
+        <p class="pc-state">{organizer?.name} would like {household.name} in this Society.</p>
+        <p>Every Household in it will see your At Homes and where to find you, and you will see theirs. That includes Households {organizer?.name} may add later, whom you may not know. You can leave whenever you like.</p>
+        <div class="row">
+          <form method="post"><input type="hidden" name="action" value="accept" /><button class="lt-btn lt-btn-primary" type="submit">Accept for our Household</button></form>
+          <form method="post"><input type="hidden" name="action" value="leave" /><button class="lt-btn" type="submit">Decline</button></form>
+        </div>
+      </section>
+    )}
+
+    <section>
+      <h2 class="section">Households</h2>
+      {s.households.filter((h) => h.accepted || organizes).map((h) => (
+        <div class="lt-item">
+          <div class="lt-item-main">
+            {h.accepted && s.accepted && h.id !== household.id ? <a class="pc-name" href={u(`/households/${h.id}`)}>{h.name}</a> : <span class="pc-name">{h.name}</span>}
+            {!h.accepted && <div class="small lt-muted">Yet to accept.</div>}
+          </div>
+          {organizes && h.id !== household.id && (
+            <form method="post" onsubmit={`return confirm(${JSON.stringify(h.accepted ? 'Take them out of the Society?' : 'Withdraw the invitation?')})`}>
+              <input type="hidden" name="action" value="take-out" /><input type="hidden" name="household" value={h.id} />
+              <button class="lt-btn lt-btn-ghost" type="submit">{h.accepted ? 'Take out' : 'Withdraw'}</button>
+            </form>
+          )}
+        </div>
+      ))}
+    </section>
+
+    {organizes && (
+      <>
+        <section>
+          <h2 class="section">Bring in</h2>
+          {candidates.length === 0 ? (
+            <p>Nobody more to bring in yet. Send friends <a href={u('/household#links')}>your Household's link</a>; once one has left a Card on you, they can be asked here.</p>
+          ) : (
+            <form method="post" class="lt-form">
+              <input type="hidden" name="action" value="invite" />
+              {candidates.map((h) => <label class="lt-check pc-check"><input type="checkbox" name="household" value={h.id} /><span>{h.name}</span></label>)}
+              <p class="small lt-muted">They will see the At Homes of every Household above, and where to find them.</p>
+              <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">Ask them</button></div>
+            </form>
+          )}
+        </section>
+        <section>
+          <h2 class="section">Its name</h2>
+          <form method="post" class="lt-form pc-narrow">
+            <input type="hidden" name="action" value="rename" />
+            <label class="lt-label"><span>Name</span><input class="lt-field" type="text" name="name" maxlength="60" value={s.society.name} required /></label>
+            <div class="lt-actions"><button class="lt-btn" type="submit">Rename</button></div>
+          </form>
+        </section>
+      </>
+    )}
+
+    {s.accepted && (
+      <section>
+        <h2 class="section">Leave</h2>
+        <p class="small lt-muted">You stop seeing these Households and they stop seeing you, unless you are acquainted besides.{organizes && (s.households.filter((h) => h.accepted).length > 1 ? ' The Household here longest after you takes over.' : ' With nobody else in it, the Society ends.')}</p>
+        <form method="post" onsubmit="return confirm('Leave this Society?')"><input type="hidden" name="action" value="leave" /><button class="lt-btn lt-btn-danger" type="submit">Leave the Society</button></form>
+      </section>
+    )}
+  </Base>
+)}

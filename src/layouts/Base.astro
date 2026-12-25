@@ -1,0 +1,47 @@
+---
+import '../styles/global.css';
+import Shell from '@swavely-lol/kit/Shell.astro';
+import { getEnv, u } from '../lib/env';
+
+/**
+ * The kit's shell (swavely-lol ADR-0004) in this Tool's own look (docs/adr/0001): the
+ * finish becomes "engraved" before anything is painted, and the Home Screen gets this
+ * Tool's name and icon. On a phone, the first page anyone opens is the walkthrough;
+ * on an iPhone that is once in Safari and once more in the app it leads to, which is
+ * the only place notifications can be turned on.
+ */
+interface Props { title: string; walk?: boolean; nav?: boolean }
+const { title, walk = true, nav: showNav = true } = Astro.props;
+const env = getEnv();
+const { viewer, household } = Astro.locals;
+const walkthrough = walk && viewer && household ? u('/welcome') : '';
+const path = Astro.url.pathname.replace(/\/$/, '');
+const nav = household && showNav ? [['/', 'Week'], ['/at-homes', 'At Homes'], ['/salver', 'Salver'], ['/acquaintance', 'Acquaintance'], ['/household', 'Household']] : [];
+---
+
+<Shell title={title} hub={env.HUB_ORIGIN ?? ''} tool={{ label: 'Paying Calls', href: u('/') }}>
+  <Fragment slot="head">
+    <link rel="manifest" href={u('/manifest.webmanifest')} />
+    <meta name="apple-mobile-web-app-title" content="Calls" />
+    <meta name="theme-color" content="#f1ede3" />
+    <script is:inline define:vars={{ walkthrough, icon: u('/icon-180.png') }}>
+      const root = document.documentElement;
+      root.setAttribute('data-finish', 'engraved');
+      document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href', icon);
+      const colour = () => document.querySelector('meta[name="theme-color"]').setAttribute('content', root.getAttribute('data-theme') === 'dark' ? '#131a24' : '#f1ede3');
+      colour();
+      new MutationObserver(colour).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+      if (walkthrough && /iPhone|Android.+Mobile/.test(navigator.userAgent)) {
+        let seen = true;
+        try { seen = localStorage.getItem('calls-welcomed') === '1'; } catch {}
+        if (!seen) location.replace(walkthrough + '?next=' + encodeURIComponent(location.pathname + location.search));
+      }
+    </script>
+  </Fragment>
+  {nav.length > 0 && (
+    <nav class="pc-nav" aria-label="Paying Calls">
+      {nav.map(([href, label]) => <a href={u(href)} aria-current={path === u(href).replace(/\/$/, '') ? 'page' : undefined}>{label}</a>)}
+    </nav>
+  )}
+  <slot />
+</Shell>

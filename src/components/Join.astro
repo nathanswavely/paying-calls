@@ -1,0 +1,17 @@
+---
+import { getEnv, hubUrl } from '../lib/env';
+/** Signed out, on a Household's link: sign in, or make oneself a Person (swavely-lol ADR-0005). */
+interface Props { next: string; lead: string; error?: string }
+const { next, lead, error } = Astro.props;
+const env = getEnv();
+---
+
+{error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+<p class="pc-lead">{lead}</p>
+<form method="post" class="lt-form pc-narrow">
+  <input type="hidden" name="action" value="join" />
+  <label class="lt-label"><span>Your name</span><input class="lt-field" type="text" name="name" maxlength="60" autocomplete="name" required /></label>
+  <label class="lt-label"><span>Email</span><input class="lt-field" type="email" name="email" maxlength="200" autocomplete="email" required /></label>
+  <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">Email me a code</button></div>
+</form>
+<p class="small lt-muted pc-after">Already on swavely.lol? <a href={hubUrl(env, `/login?next=${encodeURIComponent(next)}`)}>Sign in</a>. There is no password either way.</p>

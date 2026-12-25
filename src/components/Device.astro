@@ -1,0 +1,113 @@
+---
+import { getEnv, u } from '../lib/env';
+import { vapidOf } from '../lib/notices';
+
+/**
+ * Notifications on this device. What to do depends on where this is running, which only
+ * the browser knows: an iPhone must first have Paying Calls on its Home Screen and be
+ * opened from there; Android may add it, and can turn notifications on either way; a
+ * computer just turns them on. Each `data-when` block is one of those, and the script
+ * shows the one that is true.
+ */
+const env = getEnv();
+const key = vapidOf(env)?.publicKey ?? '';
+---
+
+<div class="pc-device" data-key={key} data-sw={u('/sw.js')} data-scope={u('/').replace(/\/$/, '')} data-push={u('/push')}>
+  <div data-when="iphone" hidden>
+    <p>On an iPhone, notifications work once Paying Calls is on your Home Screen.</p>
+    <ol class="pc-steps">
+      <li>
+        <span>Tap <strong>Share</strong>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2" /></svg>
+          in the browser's bar. If you don't see it, look behind the <strong>…</strong> button.</span>
+      </li>
+      <li><span>Scroll down and tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</span></li>
+      <li><span>Open <strong>Calls</strong> from your Home Screen. It may ask you to sign in once more; then it will ask about notifications.</span></li>
+    </ol>
+  </div>
+  <div data-when="android-add" hidden>
+    <p>Put Paying Calls on your Home Screen, so it opens like any other app.</p>
+    <button class="lt-btn" type="button" data-do="install" hidden>Add to Home Screen</button>
+    <p class="small lt-muted" data-install-help>Open the browser's menu, the three dots at the top, and tap <strong>Add to Home screen</strong>.</p>
+  </div>
+  <div data-when="off" hidden>
+    <p>Hear when a friend is at home right now, when someone means to call, and when a Card arrives.</p>
+    <button class="lt-btn lt-btn-primary" type="button" data-do="on">Turn on notifications</button>
+  </div>
+  <div data-when="on" hidden>
+    <p>Notifications are on for this device.</p>
+    <button class="lt-btn" type="button" data-do="off">Turn them off here</button>
+  </div>
+  <p data-when="blocked" hidden>Notifications for this site are blocked. Allow them in your device's settings, then come back here.</p>
+  <p data-when="none" hidden>This browser can't receive notifications, so you will be sent email instead.</p>
+  <p class="small" data-problem role="alert" hidden></p>
+</div>
+
+<script>
+  type Install = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> };
+  let install: Install | null = null;
+  const ua = navigator.userAgent;
+  const iphone = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+  const bytes = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+  async function draw(box: HTMLElement) {
+    const show = (...names: string[]) => box.querySelectorAll<HTMLElement>('[data-when]').forEach((el) => (el.hidden = !names.includes(el.dataset.when!)));
+    const can = !!box.dataset.key && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    if (iphone && !standalone) return show('iphone');
+    const extra = android && !standalone ? ['android-add'] : [];
+    const button = box.querySelector<HTMLElement>('[data-do="install"]')!;
+    button.hidden = !install;
+    box.querySelector<HTMLElement>('[data-install-help]')!.hidden = !!install;
+    if (!can) return show('none', ...extra);
+    if (Notification.permission === 'denied') return show('blocked', ...extra);
+    const reg = await navigator.serviceWorker.getRegistration(box.dataset.scope);
+    const sub = await reg?.pushManager.getSubscription();
+    // Said again to the server each time: it may have forgotten, or this may be someone else signing in.
+    if (sub && Notification.permission === 'granted' && (await tell(box, sub.toJSON()))) {
+      show('on', ...extra);
+      document.dispatchEvent(new CustomEvent('calls:on'));
+    } else show('off', ...extra);
+  }
+  const tell = (box: HTMLElement, body: object) =>
+    fetch(box.dataset.push!, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.ok, () => false);
+
+  async function act(box: HTMLElement, what: string) {
+    const problem = box.querySelector<HTMLElement>('[data-problem]')!;
+    problem.hidden = true;
+    try {
+      if (what === 'install' && install) {
+        await install.prompt();
+        if ((await install.userChoice).outcome === 'accepted') install = null;
+      } else if (what === 'on') {
+        // Asked for first, while the tap still counts as one: iPhone insists.
+        if ((await Notification.requestPermission()) !== 'granted') return draw(box);
+        const reg = await navigator.serviceWorker.register(box.dataset.sw!, { scope: box.dataset.scope });
+        await new Promise<void>((ok) => {
+          const w = reg.active ? null : (reg.installing ?? reg.waiting);
+          if (!w) return ok();
+          w.addEventListener('statechange', () => w.state === 'activated' && ok());
+        });
+        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(box.dataset.key!) });
+        if (!(await tell(box, sub.toJSON()))) { await sub.unsubscribe(); throw new Error('not saved'); }
+      } else if (what === 'off') {
+        const sub = await (await navigator.serviceWorker.getRegistration(box.dataset.scope))?.pushManager.getSubscription();
+        if (sub) { await tell(box, { action: 'off', endpoint: sub.endpoint }); await sub.unsubscribe(); }
+      }
+    } catch {
+      problem.textContent = "That didn't work. Check the connection and try again.";
+      problem.hidden = false;
+    }
+    return draw(box);
+  }
+  const drawAll = () => document.querySelectorAll<HTMLElement>('.pc-device').forEach((b) => void draw(b));
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); install = e as Install; drawAll(); });
+  document.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest?.<HTMLElement>('.pc-device [data-do]');
+    if (b) void act(b.closest<HTMLElement>('.pc-device')!, b.dataset.do!);
+  });
+  document.addEventListener('lol:swap', drawAll);
+  drawAll();
+</script>

@@ -1,0 +1,158 @@
+---
+import Base from '../layouts/Base.astro';
+import CallingCard from '../components/CallingCard.astro';
+import { getEnv, u } from '../lib/env';
+import { call, dismiss, me, namesOf, withdraw } from '../lib/acts';
+import { callOff, callsBy, callsOnUs, cameToNothing, endPause, nowSeconds, openAtHomes, ownAtHomes, salverOf, societiesOf, visibleHouseholds } from '../lib/data';
+import { later, tellCalledOff } from '../lib/notices';
+import { DAY, areOrIs, capital, clockWords, dateWords, dayWords, local, spanWords, WEEKDAYS, weekdayOf, whenWords } from '../lib/time';
+
+/** This week: are we receiving, who else is, and what lies on the Salver. */
+const env = getEnv();
+const who = me(Astro.locals);
+const { viewer, household } = who;
+const db = env.DB;
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = form.get('action');
+  if (action === 'call') error = await call(env, who, form);
+  else if (action === 'withdraw') await withdraw(env, who, form);
+  else if (action === 'dismiss') await dismiss(env, who, form);
+  else if (action === 'call-off') {
+    const a = (await ownAtHomes(db, household.id)).find((x) => x.id === form.get('at'));
+    if (a) later(tellCalledOff(env, await callOff(db, [a])));
+  } else if (action === 'receive-again') await endPause(db, household.id);
+  if (!error) return Astro.redirect(u('/'), 303);
+}
+
+const t = nowSeconds();
+const today = local(t).day;
+const [ours, onUs, households, open, mine, cards, societies] = await Promise.all([
+  ownAtHomes(db, household.id), callsOnUs(db, household.id), visibleHouseholds(db, household.id), openAtHomes(db, household.id, t + 7 * DAY),
+  callsBy(db, viewer.id), salverOf(db, household.id), societiesOf(db, household.id),
+]);
+const next = ours[0];
+const nextCalls = next ? onUs.filter((c) => c.atHomeId === next.id && c.state !== 'not-today') : [];
+const asks = onUs.filter((c) => c.state === 'asked');
+const lost = mine.map((m) => ({ ...m, why: cameToNothing(m.call, m.atHome, t) })).filter((m) => m.why);
+const mineOn = new Map(mine.map((m) => [m.atHome.id, m.call]));
+const elsewhere = households.filter((h) => !open.some((a) => a.householdId === h.id));
+const name = await namesOf(env, [...asks.map((c) => c.personId), ...cards.slice(0, 4).map((c) => c.personId)]);
+const are = areOrIs(household.name);
+const begun = next && next.startsAt <= t;
+const headline = next
+  ? `${household.name} ${are} at home ${begun ? `now, until ${clockWords(next.ends)}` : whenWords(next, today)}. ${next.mode === 'drop-in' ? 'Anyone may drop in.' : 'Callers ask first.'}`
+  : household.awayUntil ? `Not at home until ${dayWords(household.awayUntil, today)}.` : `${household.name} ${are} not at home.`;
+const why = { 'called-off': 'called it off', 'not-today': 'said not today', unanswered: 'did not answer in time', over: 'have finished receiving' };
+const counted = ['No one', 'One caller means', 'Two callers mean', 'Three callers mean', 'Four callers mean'];
+---
+
+<Base title="This week">
+  <h1 class="page">This week</h1>
+  <p class="page-lead">{WEEKDAYS[weekdayOf(today)]} {dateWords(today)}</p>
+  {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+
+  <section class="pc-first">
+    <p class="pc-state">{headline}</p>
+    {next?.societyName && <p class="small lt-muted">Only {next.societyName} may see it.</p>}
+    {next && nextCalls.length > 0 && <p class="small"><a href={u(`/a/${next.id}`)}>{counted[nextCalls.length] ?? `${nextCalls.length} callers mean`} to come.</a></p>}
+    <div class="row">
+      {next ? (
+        <form method="post" data-form="call-off">
+          <input type="hidden" name="action" value="call-off" /><input type="hidden" name="at" value={next.id} />
+          <button class="lt-btn" type="submit">Call it off</button>
+        </form>
+      ) : household.awayUntil ? (
+        <form method="post"><input type="hidden" name="action" value="receive-again" /><button class="lt-btn" type="submit">We are receiving again</button></form>
+      ) : (
+        <a class="lt-btn lt-btn-primary" href={u('/at-homes')}>Be at home</a>
+      )}
+      {next && <a class="lt-btn lt-btn-ghost" href={u('/at-homes')}>Another At Home</a>}
+      {!household.awayUntil && <a class="lt-btn lt-btn-ghost" href={u('/at-homes#pause')}>Not at home until…</a>}
+    </div>
+  </section>
+
+  {asks.length > 0 && (
+    <section>
+      <h2 class="section">Waiting on your answer</h2>
+      {asks.map((c) => {
+        const a = ours.find((x) => x.id === c.atHomeId)!;
+        return (
+          <div class="lt-item">
+            <div class="lt-item-main"><div>{name(c.personId)} asks to call</div><div class="small lt-muted">{capital(dayWords(a.day, today))}{c.about ? `, about ${clockWords(c.about)}` : `, ${spanWords(a.starts, a.ends)}`}.</div></div>
+            <a class="lt-btn" href={u(`/a/${a.id}`)}>Answer</a>
+          </div>
+        );
+      })}
+    </section>
+  )}
+
+  {societies.invited.map((s) => (
+    <section>
+      <h2 class="section">An invitation</h2>
+      <div class="lt-item"><div class="lt-item-main">Your Household is asked to join {s.name}.</div><a class="lt-btn" href={u(`/societies/${s.id}`)}>See it</a></div>
+    </section>
+  ))}
+
+  {lost.length > 0 && (
+    <section>
+      <h2 class="section">Leave a Card instead?</h2>
+      {lost.map(({ call: c, atHome: a, why: w }) => (
+        <div class="lt-item">
+          <div class="lt-item-main"><div>{a.householdName} {why[w!]}</div><div class="small lt-muted">You had {c.state === 'announced' || c.state === 'welcome' ? 'meant' : 'asked'} to call {whenWords(a, today)}.</div></div>
+          <div class="row">
+            <a class="lt-btn" href={u(`/households/${a.householdId}?fold=${w === 'over' ? 'visit' : 'none'}#card`)}>Leave a Card</a>
+            <form method="post"><input type="hidden" name="action" value="dismiss" /><input type="hidden" name="call" value={c.id} /><button class="lt-btn lt-btn-ghost" type="submit">No need</button></form>
+          </div>
+        </div>
+      ))}
+    </section>
+  )}
+
+  <section>
+    <h2 class="section">Receiving</h2>
+    {households.length === 0 && (
+      <p>You are not acquainted with anyone here yet. Send a friend <a href={u('/household#links')}>your Household's link</a>; when they leave a Card and you return it, you will see each other's At Homes.</p>
+    )}
+    {households.length > 0 && open.length === 0 && <p class="lt-muted">No one is at home this week.</p>}
+    {open.map((a) => {
+      const c = mineOn.get(a.id);
+      return (
+        <div class="lt-item">
+          <div class="lt-item-main">
+            <a class="pc-name" href={u(`/a/${a.id}`)}>{a.householdName}</a>
+            <div class="small lt-muted">{a.startsAt <= t ? `Now, until ${clockWords(a.ends)}` : capital(whenWords(a, today))}. {a.mode === 'drop-in' ? 'Drop in.' : 'Ask first.'}</div>
+            {c && <div class="small">{{ announced: 'You mean to call', asked: 'You have asked. Unanswered, it is a no', welcome: 'They would be glad to see you', 'not-today': 'Not today' }[c.state]}{c.about && c.state !== 'not-today' ? `, about ${clockWords(c.about)}` : ''}.</div>}
+          </div>
+          {!c && (
+            <form method="post" data-form={`call-${a.id}`}>
+              <input type="hidden" name="action" value="call" /><input type="hidden" name="at" value={a.id} />
+              <button class:list={['lt-btn', { 'lt-btn-primary': a.mode === 'drop-in' }]} type="submit">{a.mode === 'drop-in' ? 'I mean to call' : 'Ask to call'}</button>
+            </form>
+          )}
+          {c && c.state !== 'not-today' && (
+            <form method="post" data-form={`call-${a.id}`}>
+              <input type="hidden" name="action" value="withdraw" /><input type="hidden" name="at" value={a.id} />
+              <button class="lt-btn lt-btn-ghost" type="submit">I can't after all</button>
+            </form>
+          )}
+        </div>
+      );
+    })}
+    {elsewhere.map((h) => (
+      <div class="lt-item">
+        <div class="lt-item-main"><a class="pc-name" href={u(`/households/${h.id}`)}>{h.name}</a><div class="small lt-muted">{h.awayUntil ? `Not at home until ${dayWords(h.awayUntil, today)}.` : 'Not at home this week.'}</div></div>
+        <a class="lt-btn lt-btn-ghost" href={u(`/households/${h.id}#card`)}>Leave a Card</a>
+      </div>
+    ))}
+  </section>
+
+  {cards.length > 0 && (
+    <section>
+      <h2 class="section"><a href={u('/salver')}>On the Salver</a></h2>
+      <div class="pc-cards">{cards.slice(0, 4).map((c) => <CallingCard name={name(c.personId)} household={c.fromName} fold={c.fold} />)}</div>
+    </section>
+  )}
+</Base>

@@ -1,0 +1,64 @@
+---
+import Base from '../layouts/Base.astro';
+import CallingCard from '../components/CallingCard.astro';
+import { getEnv, u } from '../lib/env';
+import { me, namesOf } from '../lib/acts';
+import { FOLDS, nowSeconds, returnCard, salverOf, takeOffSalver, visibleHouseholds } from '../lib/data';
+import { later, tellCard } from '../lib/notices';
+import { dayWords, local } from '../lib/time';
+
+/** The Salver: every Card left on us this past month, newest first. Returning one makes an Acquaintance. */
+const env = getEnv();
+const { viewer, household } = me(Astro.locals);
+const db = env.DB;
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const id = String(form.get('card') ?? '');
+  if (form.get('action') === 'return') {
+    const r = await returnCard(db, household.id, viewer.id, id);
+    if (!r) error = 'That Card can no longer be returned.';
+    else {
+      later(tellCard(env, r.to, viewer, household.name, 'none', true));
+      return Astro.redirect(u(`/households/${r.to}?done=acquainted`), 303);
+    }
+  } else {
+    await takeOffSalver(db, household.id, id);
+    return Astro.redirect(u('/salver'), 303);
+  }
+}
+
+const cards = await salverOf(db, household.id);
+const visible = await visibleHouseholds(db, household.id);
+const acquainted = new Set(visible.filter((h) => h.acquainted).map((h) => h.id));
+const name = await namesOf(env, cards.map((c) => c.personId));
+const today = local(nowSeconds()).day;
+// Only the newest Card from a Household offers to be returned.
+const offered = new Set<string>();
+const returnable = new Set(cards.filter((c) => c.fromHouseholdId && c.fromHouseholdId !== household.id && !acquainted.has(c.fromHouseholdId) && !offered.has(c.fromHouseholdId) && offered.add(c.fromHouseholdId)).map((c) => c.id));
+---
+
+<Base title="Salver">
+  <h1 class="page">Salver</h1>
+  <p class="page-lead">Cards left on {household.name}. Each lies here a month.</p>
+  {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+  {cards.length === 0 && <p>No Cards just now.</p>}
+  {cards.map((c) => {
+    const f = FOLDS.find((x) => x.fold === c.fold)!;
+    return (
+      <div class="lt-item pc-salver-item">
+        <CallingCard name={name(c.personId)} household={c.fromName} fold={c.fold} />
+        <div class="lt-item-main">
+          <div>{f.means}</div>
+          <div class="small lt-muted">{f.fold === 'none' ? 'A plain Card' : f.name}, left {dayWords(local(c.leftAt).day, today)}.</div>
+          <div class="row">
+            {returnable.has(c.id) && <form method="post"><input type="hidden" name="action" value="return" /><input type="hidden" name="card" value={c.id} /><button class="lt-btn lt-btn-primary" type="submit">Return it</button></form>}
+            <form method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="card" value={c.id} /><button class="lt-btn lt-btn-ghost" type="submit">Take it off</button></form>
+          </div>
+          {returnable.has(c.id) && <p class="fine lt-muted">You are not yet acquainted. Return it, and you will see each other's At Homes and where to find each other.</p>}
+        </div>
+      </div>
+    );
+  })}
+</Base>

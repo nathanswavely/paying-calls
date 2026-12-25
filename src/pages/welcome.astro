@@ -1,0 +1,21 @@
+---
+import Base from '../layouts/Base.astro';
+import Device from '../components/Device.astro';
+import { safeNext } from '../lib/next';
+
+/** The first page on a phone (src/layouts/Base.astro sends them here once): the Home Screen, then notifications. */
+const next = safeNext(Astro.url.searchParams.get('next'));
+---
+
+<Base title="On your phone" walk={false} nav={false}>
+  <h1 class="page">On your phone</h1>
+  <p class="page-lead">So that a friend's "we are at home" reaches you while they still are.</p>
+  <Device />
+  <p class="pc-after"><a class="lt-btn lt-btn-ghost" id="go-on" href={next}>Not now</a></p>
+  <script>
+    const go = document.getElementById('go-on')!;
+    // Remembered when they move on, so coming back from the browser's menu still finds the steps.
+    go.addEventListener('click', () => { try { localStorage.setItem('calls-welcomed', '1'); } catch {} });
+    document.addEventListener('calls:on', () => { go.textContent = 'Go on'; try { localStorage.setItem('calls-welcomed', '1'); } catch {} });
+  </script>
+</Base>

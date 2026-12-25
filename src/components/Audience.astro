@@ -1,0 +1,23 @@
+---
+import type { Mode, Society } from '../lib/data';
+/** Drop-in or ask-first, and to whom: the two questions every At Home form asks. */
+interface Props { mode: Mode; societies: Society[]; societyId?: string | null }
+const { mode, societies, societyId = null } = Astro.props;
+---
+
+<label class="lt-label">
+  <span>How may they come?</span>
+  <select class="lt-field" name="mode">
+    <option value="drop-in" selected={mode === 'drop-in'}>Drop in, no need to say</option>
+    <option value="ask-first" selected={mode === 'ask-first'}>Ask first, and we answer</option>
+  </select>
+</label>
+{societies.length > 0 && (
+  <label class="lt-label">
+    <span>Who may come?</span>
+    <select class="lt-field" name="society">
+      <option value="">Everyone we're acquainted with</option>
+      {societies.map((s) => <option value={s.id} selected={s.id === societyId}>Only {s.name}</option>)}
+    </select>
+  </label>
+)}

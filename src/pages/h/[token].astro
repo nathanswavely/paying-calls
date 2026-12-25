@@ -1,0 +1,48 @@
+---
+import Base from '../../layouts/Base.astro';
+import Join from '../../components/Join.astro';
+import { getEnv, u } from '../../lib/env';
+import { addMember, householdByLink } from '../../lib/data';
+import { join } from '../../lib/join';
+
+/** The link a member sends to someone they live with, to join their Household. */
+const env = getEnv();
+const { viewer, household } = Astro.locals;
+const token = Astro.params.token ?? '';
+const here = u(`/h/${token}`);
+const them = await householdByLink(env.DB, 'member', token);
+if (!them) Astro.response.status = 404;
+let error: string | undefined;
+
+if (them && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (!viewer) {
+    const r = await join(env, them, here, form);
+    if ('to' in r) return Astro.redirect(r.to, 303);
+    error = r.error;
+  } else if (!household && form.get('action') === 'move-in') {
+    await addMember(env.DB, them.id, viewer.id, true);
+    return Astro.redirect(u('/'), 303);
+  }
+}
+---
+
+{!them ? (
+  <Base title="Not found"><h1 class="page">This link doesn't go anywhere</h1><p>They may have replaced it. Ask whoever sent it for the new one.</p></Base>
+) : (
+  <Base title={them.name}>
+    <h1 class="page">{them.name}</h1>
+    {!viewer ? (
+      <Join next={here} error={error} lead={`You are asked to join ${them.name} on Paying Calls: to say when you are all at home to friends, and to see who means to call.`} />
+    ) : household?.id === them.id ? (
+      <p>You are already one of {them.name}. Send this link to someone you live with. <a href={u('/household#links')}>Send it</a>.</p>
+    ) : household ? (
+      <p>You belong to {household.name}, and can belong to only one Household. To join {them.name}, <a href={u('/household#leave')}>leave yours</a> first, then open this link again.</p>
+    ) : (
+      <>
+        <p>You will say when the Household is at home, answer callers and leave Cards, the same as everyone else in it.</p>
+        <form method="post"><input type="hidden" name="action" value="move-in" /><button class="lt-btn lt-btn-primary" type="submit">Join {them.name}</button></form>
+      </>
+    )}
+  </Base>
+)}

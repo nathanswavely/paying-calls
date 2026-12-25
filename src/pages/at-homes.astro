@@ -1,0 +1,147 @@
+---
+import Base from '../layouts/Base.astro';
+import Audience from '../components/Audience.astro';
+import { getEnv, u } from '../lib/env';
+import { me, readAudience, readWindow, receiveNow } from '../lib/acts';
+import { addStanding, callsOnUs, clean, createAtHome, endPause, endStanding, nowSeconds, ownAtHomes, pause, societiesOf, standingOf } from '../lib/data';
+import { later, tellCalledOff } from '../lib/notices';
+import { WEEKDAYS, addDays, capital, dayWords, isClock, isDay, local, spanWords, weekdayOf, whenWords } from '../lib/time';
+
+/** Our own At Homes: now, on a day, most weeks, and not until. */
+const env = getEnv();
+const who = me(Astro.locals);
+const { household } = who;
+const db = env.DB;
+const today = local(nowSeconds()).day;
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = form.get('action');
+  let done = 'saved';
+  if (action === 'now') {
+    const r = await receiveNow(env, who, form);
+    if ('error' in r) error = r.error;
+    else return Astro.redirect(u(`/a/${r.id}?done=now`), 303);
+  } else if (action === 'day') {
+    const r = await readWindow(env, who, form);
+    if (r.error !== null) error = r.error;
+    else { await createAtHome(db, household.id, r.input); done = 'day'; }
+  } else if (action === 'habit') {
+    const audience = await readAudience(env, who, form);
+    const weekday = Number(form.get('weekday'));
+    const starts = clean(form.get('starts'), 5);
+    const ends = clean(form.get('ends'), 5);
+    if (!audience) error = 'You are not in that Society.';
+    else if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6 || !isClock(starts) || !isClock(ends)) error = 'Give a day of the week, and when you begin and leave off.';
+    else if (ends <= starts) error = 'It has to end after it begins, on the same day.';
+    else if ((await standingOf(db, household.id)).length >= 14) error = 'That is a great many habits. Give one up first.';
+    else { await addStanding(db, household.id, { weekday, starts, ends, ...audience }); done = 'habit'; }
+  } else if (action === 'end-habit') {
+    await endStanding(db, household.id, String(form.get('id') ?? ''));
+    done = 'habit-ended';
+  } else if (action === 'pause') {
+    const until = clean(form.get('until'), 10);
+    if (!isDay(until) || until <= today) error = 'Give the day you will be receiving again. It has to be after today.';
+    else if (until > addDays(today, 366)) error = 'That is more than a year away.';
+    else { later(tellCalledOff(env, await pause(db, household.id, until))); done = 'paused'; }
+  } else if (action === 'receive-again') { await endPause(db, household.id); done = 'back'; }
+  if (!error) return Astro.redirect(u(`/at-homes?done=${done}`), 303);
+}
+
+const [ours, calls, habits, { joined: societies }] = await Promise.all([ownAtHomes(db, household.id), callsOnUs(db, household.id), standingOf(db, household.id), societiesOf(db, household.id)]);
+const count = (id: string) => calls.filter((c) => c.atHomeId === id && c.state !== 'not-today').length;
+const saturday = addDays(today, (6 - weekdayOf(today) + 7) % 7 || 7);
+const done = Astro.url.searchParams.get('done');
+const said: Record<string, string> = {
+  day: 'Your friends can see it now.', habit: 'The next four weeks are set out.', 'habit-ended': 'Given up. Any date a friend means to come to still stands.',
+  paused: 'You are not at home until then. Anyone who meant to call has been told.', back: 'You are receiving again.', saved: 'Saved.',
+};
+---
+
+<Base title="At Homes">
+  <h1 class="page">At Homes</h1>
+  <p class="page-lead">When you will receive friends for a short call, at your own home.</p>
+  {done && said[done] && <div class="lt-callout lt-tone-success" data-notice="success">{said[done]}</div>}
+  {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+
+  {household.awayUntil && (
+    <section>
+      <p class="pc-state">Not at home until {dayWords(household.awayUntil, today)}.</p>
+      <form method="post"><input type="hidden" name="action" value="receive-again" /><button class="lt-btn" type="submit">We are receiving again</button></form>
+    </section>
+  )}
+
+  <section>
+    <h2 class="section">To come</h2>
+    {ours.length === 0 && <p class="lt-muted">Nothing is planned.</p>}
+    {ours.map((a) => (
+      <div class="lt-item">
+        <div class="lt-item-main">
+          <a class="pc-name" href={u(`/a/${a.id}`)}>{capital(whenWords(a, today))}</a>
+          <div class="small lt-muted">{a.mode === 'drop-in' ? 'Drop in.' : 'Ask first.'}{a.societyName && ` Only ${a.societyName}.`}{count(a.id) > 0 && ` ${count(a.id)} mean${count(a.id) === 1 ? 's' : ''} to call.`}</div>
+        </div>
+        <a class="lt-btn lt-btn-ghost" href={u(`/a/${a.id}`)}>Change</a>
+      </div>
+    ))}
+  </section>
+
+  {!household.awayUntil && (
+    <section>
+      <h2 class="section">Right now</h2>
+      <form method="post" class="lt-form pc-narrow">
+        <input type="hidden" name="action" value="now" />
+        <label class="lt-label"><span>For how long?</span>
+          <select class="lt-field" name="hours"><option value="1">An hour</option><option value="2" selected>Two hours</option><option value="3">Three hours</option></select>
+        </label>
+        <Audience mode={household.defaultMode} societies={societies} />
+        <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">We are at home</button></div>
+      </form>
+    </section>
+  )}
+
+  <section>
+    <h2 class="section">On a day</h2>
+    <form method="post" class="lt-form pc-narrow">
+      <input type="hidden" name="action" value="day" />
+      <label class="lt-label"><span>Day</span><input class="lt-field" type="date" name="day" min={today} value={household.awayUntil && saturday < household.awayUntil ? household.awayUntil : saturday} required /></label>
+      <div class="pc-two">
+        <label class="lt-label"><span>From</span><input class="lt-field" type="time" name="starts" value="14:00" required /></label>
+        <label class="lt-label"><span>Until</span><input class="lt-field" type="time" name="ends" value="16:00" required /></label>
+      </div>
+      <Audience mode={household.defaultMode} societies={societies} />
+      <div class="lt-actions"><button class="lt-btn" type="submit">Be at home</button></div>
+    </form>
+  </section>
+
+  <section>
+    <h2 class="section">Most weeks</h2>
+    <p class="small lt-muted">A Standing At Home sets out the next four weeks. Call off any one of them without breaking the habit.</p>
+    {habits.map((s) => (
+      <div class="lt-item">
+        <div class="lt-item-main"><div>{WEEKDAYS[s.weekday]}s, {spanWords(s.starts, s.ends)}</div><div class="small lt-muted">{s.mode === 'drop-in' ? 'Drop in.' : 'Ask first.'}{s.societyName && ` Only ${s.societyName}.`}</div></div>
+        <form method="post"><input type="hidden" name="action" value="end-habit" /><input type="hidden" name="id" value={s.id} /><button class="lt-btn lt-btn-ghost" type="submit">Give it up</button></form>
+      </div>
+    ))}
+    <form method="post" class="lt-form pc-narrow">
+      <input type="hidden" name="action" value="habit" />
+      <label class="lt-label"><span>Day</span><select class="lt-field" name="weekday">{WEEKDAYS.map((d, i) => <option value={i} selected={i === 6}>{d}s</option>)}</select></label>
+      <div class="pc-two">
+        <label class="lt-label"><span>From</span><input class="lt-field" type="time" name="starts" value="14:00" required /></label>
+        <label class="lt-label"><span>Until</span><input class="lt-field" type="time" name="ends" value="16:00" required /></label>
+      </div>
+      <Audience mode={household.defaultMode} societies={societies} />
+      <div class="lt-actions"><button class="lt-btn" type="submit">Make it a habit</button></div>
+    </form>
+  </section>
+
+  <section id="pause">
+    <h2 class="section">Not at home until</h2>
+    <p class="small lt-muted">Calls off everything before that day, and tells anyone who meant to come. It doesn't say why.</p>
+    <form method="post" class="lt-form pc-narrow">
+      <input type="hidden" name="action" value="pause" />
+      <label class="lt-label"><span>The day you receive again</span><input class="lt-field" type="date" name="until" min={addDays(today, 1)} value={household.awayUntil ?? ''} required /></label>
+      <div class="lt-actions"><button class="lt-btn" type="submit">Not at home until then</button></div>
+    </form>
+  </section>
+</Base>

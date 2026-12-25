@@ -1,0 +1,146 @@
+---
+import Base from '../../layouts/Base.astro';
+import Audience from '../../components/Audience.astro';
+import { getEnv, u } from '../../lib/env';
+import { call, me, namesOf, readWindow, withdraw } from '../../lib/acts';
+import { answerCall, callOff, callsOn, changeAtHome, getAtHome, getHousehold, mayAttend, nowSeconds, societiesOf } from '../../lib/data';
+import { later, tellAnswer, tellCalledOff } from '../../lib/notices';
+import { capital, clockWords, halfHours, local, whenWords } from '../../lib/time';
+
+/** One At Home. Its Household sees who is calling, answers and changes it; a friend sees where to go, and calls. */
+const env = getEnv();
+const who = me(Astro.locals);
+const { viewer, household } = who;
+const db = env.DB;
+const a = await getAtHome(db, Astro.params.id ?? '');
+const ours = a?.householdId === household.id;
+const allowed = !!a && (ours || (await mayAttend(db, household.id, a.id)));
+if (!allowed) Astro.response.status = 404;
+const here = u(`/a/${Astro.params.id}`);
+let error: string | null = null;
+
+if (a && allowed && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  form.set('at', a.id);
+  const action = form.get('action');
+  const live = !a.calledOff && a.endsAt > nowSeconds();
+  if (!live) error = 'This At Home is over.';
+  else if (!ours && action === 'call') error = await call(env, who, form);
+  else if (!ours && action === 'withdraw') await withdraw(env, who, form);
+  else if (ours && (action === 'welcome' || action === 'not-today')) {
+    const told = await answerCall(db, a, String(form.get('call') ?? ''), action);
+    if (told) later(tellAnswer(env, a, told, action));
+  } else if (ours && action === 'call-off') {
+    later(tellCalledOff(env, await callOff(db, [a])));
+    return Astro.redirect(u('/at-homes'), 303);
+  } else if (ours && action === 'change') {
+    const r = await readWindow(env, who, form);
+    if (r.error !== null) error = r.error;
+    else {
+      const c = await changeAtHome(db, a, r.input);
+      later(tellCalledOff(env, c.told));
+      return Astro.redirect(u(`/a/${c.id}?done=${c.told.length ? 'remade' : 'changed'}`), 303);
+    }
+  }
+  if (!error) return Astro.redirect(here, 303);
+}
+
+const t = nowSeconds();
+const today = local(t).day;
+const over = !!a && (a.calledOff || a.endsAt <= t);
+const all = a && allowed ? await callsOn(db, a.id) : [];
+const mine = all.find((c) => c.personId === viewer.id);
+const calls = ours ? all : [];
+const name = await namesOf(env, calls.map((c) => c.personId));
+const host = a && allowed && !ours ? await getHousehold(db, a.householdId) : null;
+const { joined: societies } = ours ? await societiesOf(db, household.id) : { joined: [] };
+const done = Astro.url.searchParams.get('done');
+const states = { announced: 'Means to call', asked: 'Asks to call', welcome: 'Told they are welcome', 'not-today': 'Told not today' };
+---
+
+{!a || !allowed ? (
+  <Base title="Not found"><h1 class="page">Nothing here</h1><p>That At Home is over, or was never yours to see. <a href={u('/')}>See this week</a>.</p></Base>
+) : (
+  <Base title={ours ? 'Your At Home' : a.householdName}>
+    <h1 class="page">{ours ? 'Your At Home' : a.householdName}</h1>
+    <p class="page-lead">{a.startsAt <= t && !over ? `Now, until ${clockWords(a.ends)}` : capital(whenWords(a, today))}. {a.calledOff ? 'Called off.' : over ? 'Over.' : a.mode === 'drop-in' ? 'Anyone may drop in.' : 'Please ask first.'}{ours && a.societyName && ` Only ${a.societyName} may see it.`}</p>
+    {done === 'now' && <div class="lt-callout lt-tone-success" data-notice="success">You are at home. Friends who asked to hear of it are being told.</div>}
+    {done === 'changed' && <div class="lt-callout lt-tone-success" data-notice="success">Changed.</div>}
+    {done === 'remade' && <div class="lt-callout lt-tone-success" data-notice="success">The old time was called off and its callers told. This is the new one; nobody has said they are coming to it yet.</div>}
+    {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+
+    {host && (
+      <>
+        {host.direction && <section class="pc-first"><h2 class="section">Where to find them</h2><p class="pc-lines">{host.direction}</p></section>}
+        {!over && (
+          <section>
+            <h2 class="section">{a.mode === 'drop-in' ? 'Calling' : 'Asking to call'}</h2>
+            {!mine && (
+              <form method="post" class="lt-form pc-narrow" data-form="call">
+                <input type="hidden" name="action" value="call" />
+                <p class="small lt-muted">{a.mode === 'drop-in' ? "You needn't say; you may simply come. Only they will see that you mean to." : 'Any of them can answer. If nobody does, take it as a no.'}</p>
+                <label class="lt-label"><span>About when? <span class="lt-optional">(optional)</span></span>
+                  <select class="lt-field" name="about"><option value="">No particular time</option>{halfHours(a.starts, a.ends).map((h) => <option value={h}>About {clockWords(h)}</option>)}</select>
+                </label>
+                <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">{a.mode === 'drop-in' ? 'I mean to call' : 'Ask to call'}</button></div>
+              </form>
+            )}
+            {mine && (
+              <>
+                <p>{{ announced: 'They know you mean to call', asked: 'You have asked, and they have yet to answer', welcome: 'They would be glad to see you', 'not-today': 'Not today, they say' }[mine.state]}{mine.about && mine.state !== 'not-today' ? `, about ${clockWords(mine.about)}` : ''}.</p>
+                {mine.state === 'not-today'
+                  ? <a class="lt-btn" href={u(`/households/${a.householdId}#card`)}>Leave a Card</a>
+                  : <form method="post" data-form="call"><input type="hidden" name="action" value="withdraw" /><button class="lt-btn" type="submit">I can't after all</button></form>}
+              </>
+            )}
+          </section>
+        )}
+        {over && <a class="lt-btn" href={u(`/households/${a.householdId}#card`)}>Leave a Card</a>}
+      </>
+    )}
+
+    {ours && (
+      <>
+        <section class="pc-first">
+          <h2 class="section">Callers</h2>
+          {calls.length === 0 && <p class="lt-muted">{a.mode === 'drop-in' ? 'Nobody has said they are coming, though they may come without saying.' : 'Nobody has asked.'}</p>}
+          {calls.map((c) => (
+            <div class="lt-item">
+              <div class="lt-item-main"><div>{name(c.personId)}</div><div class="small lt-muted">{states[c.state]}{c.about ? `, about ${clockWords(c.about)}` : ''}.</div></div>
+              {!over && c.state !== 'announced' && (
+                <form method="post" class="row" data-form={`answer-${c.id}`}>
+                  <input type="hidden" name="call" value={c.id} />
+                  {c.state !== 'welcome' && <button class="lt-btn lt-btn-primary" type="submit" name="action" value="welcome">Welcome</button>}
+                  {c.state !== 'not-today' && <button class="lt-btn" type="submit" name="action" value="not-today">Not today</button>}
+                </form>
+              )}
+            </div>
+          ))}
+        </section>
+        {!over && (
+          <>
+            <section>
+              <h2 class="section">Change it</h2>
+              {calls.some((c) => c.state !== 'not-today') && <p class="small lt-muted">Someone means to come, so a change calls this one off, tells them, and sets out a new one.</p>}
+              <form method="post" class="lt-form pc-narrow" data-form="change">
+                <input type="hidden" name="action" value="change" />
+                <label class="lt-label"><span>Day</span><input class="lt-field" type="date" name="day" value={a.day} required /></label>
+                <div class="pc-two">
+                  <label class="lt-label"><span>From</span><input class="lt-field" type="time" name="starts" value={a.starts} required /></label>
+                  <label class="lt-label"><span>Until</span><input class="lt-field" type="time" name="ends" value={a.ends} required /></label>
+                </div>
+                <Audience mode={a.mode} societies={societies} societyId={a.societyId} />
+                <div class="lt-actions"><button class="lt-btn" type="submit">Save the change</button></div>
+              </form>
+            </section>
+            <section>
+              <h2 class="section">Call it off</h2>
+              <p class="small lt-muted">Only those who said they were coming are told.</p>
+              <form method="post"><input type="hidden" name="action" value="call-off" /><button class="lt-btn lt-btn-danger" type="submit">Call it off</button></form>
+            </section>
+          </>
+        )}
+      </>
+    )}
+  </Base>
+)}

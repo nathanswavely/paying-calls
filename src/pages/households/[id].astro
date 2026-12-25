@@ -1,0 +1,80 @@
+---
+import Base from '../../layouts/Base.astro';
+import FoldPicker from '../../components/FoldPicker.astro';
+import { getEnv, u } from '../../lib/env';
+import { card, me, namesOf } from '../../lib/acts';
+import { areAcquainted, canSee, endAcquaintance, getHousehold, membersOf, nowSeconds, openAtHomes, toFold } from '../../lib/data';
+import { DAY, capital, dayWords, local, whenWords } from '../../lib/time';
+
+/** A Household one can see: where they are, when they receive, and a Card to leave. */
+const env = getEnv();
+const who = me(Astro.locals);
+const { viewer, household } = who;
+const db = env.DB;
+const id = Astro.params.id ?? '';
+if (id === household.id) return Astro.redirect(u('/household'), 302);
+const them = (await canSee(db, household.id, id)) ? await getHousehold(db, id) : null;
+if (!them) Astro.response.status = 404;
+let error: string | null = null;
+
+if (them && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (form.get('action') === 'part') {
+    await endAcquaintance(db, household.id, them.id);
+    return Astro.redirect(u('/acquaintance?done=parted'), 303);
+  }
+  error = await card(env, who, them, form);
+  if (!error) return Astro.redirect(u(`/households/${them.id}?done=card`), 303);
+}
+
+const t = nowSeconds();
+const today = local(t).day;
+const open = them ? await openAtHomes(db, household.id, t + 400 * DAY, them.id) : [];
+const members = them ? await membersOf(db, them.id) : [];
+const name = await namesOf(env, members.map((m) => m.personId));
+const names = members.map((m) => name(m.personId)).join(', ');
+const acquainted = them ? await areAcquainted(db, household.id, them.id) : false;
+const done = Astro.url.searchParams.get('done');
+---
+
+{!them ? (
+  <Base title="Not found"><h1 class="page">Nothing here</h1><p>You are not acquainted with that Household. <a href={u('/acquaintance')}>See who you know</a>.</p></Base>
+) : (
+  <Base title={them.name}>
+    <h1 class="page">{them.name}</h1>
+    {names !== them.name && <p class="page-lead">{names}</p>}
+    {done === 'card' && <div class="lt-callout lt-tone-success" data-notice="success">Your Card is on their Salver.</div>}
+    {done === 'acquainted' && <div class="lt-callout lt-tone-success" data-notice="success">You are acquainted. You will see each other's At Homes from now on.</div>}
+    {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+
+    {them.direction && <section class="pc-first"><h2 class="section">Where to find them</h2><p class="pc-lines">{them.direction}</p></section>}
+
+    <section>
+      <h2 class="section">At home</h2>
+      {open.length === 0 && <p class="lt-muted">{them.awayUntil ? `Not at home until ${dayWords(them.awayUntil, today)}.` : 'Nothing is planned.'}</p>}
+      {open.map((a) => (
+        <div class="lt-item">
+          <div class="lt-item-main"><a class="pc-name" href={u(`/a/${a.id}`)}>{capital(whenWords(a, today))}</a><div class="small lt-muted">{a.mode === 'drop-in' ? 'Drop in.' : 'Ask first.'}</div></div>
+          <a class="lt-btn lt-btn-ghost" href={u(`/a/${a.id}`)}>Call</a>
+        </div>
+      ))}
+    </section>
+
+    <section id="card">
+      <h2 class="section">Leave a Card</h2>
+      <form method="post" class="lt-form">
+        <input type="hidden" name="action" value="card" />
+        <FoldPicker name={viewer.name} household={household.name} picked={toFold(Astro.url.searchParams.get('fold'))} />
+        <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">Leave it</button></div>
+      </form>
+    </section>
+
+    {acquainted && (
+      <section>
+        <h2 class="section">Acquaintance</h2>
+        <p class="small lt-muted">If you part, neither sees the other's At Homes or where to find them, unless you share a Society. They are not told.</p>
+        <form method="post" onsubmit="return confirm('End the acquaintance?')"><input type="hidden" name="action" value="part" /><button class="lt-btn lt-btn-ghost" type="submit">End the acquaintance</button></form>
+      </section>
+    )}
+  </Base>
+)}

@@ -1,0 +1,65 @@
+---
+import Base from '../../layouts/Base.astro';
+import FoldPicker from '../../components/FoldPicker.astro';
+import Join from '../../components/Join.astro';
+import { getEnv, u } from '../../lib/env';
+import { card } from '../../lib/acts';
+import { canSee, hasCardOn, householdByLink } from '../../lib/data';
+import { join } from '../../lib/join';
+
+/**
+ * A Household's link, for a friend to leave a first Card. Until the Card is returned it
+ * shows their name and nothing more. Signed out, the friend may Join; with no Household
+ * yet, they found one, and come back here.
+ */
+const env = getEnv();
+const { viewer, household } = Astro.locals;
+const token = Astro.params.token ?? '';
+const here = u(`/c/${token}`);
+const them = await householdByLink(env.DB, 'card', token);
+if (!them) Astro.response.status = 404;
+let error: string | undefined;
+
+if (them && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (!viewer && form.get('action') === 'join') {
+    const r = await join(env, them, here, form);
+    if ('to' in r) return Astro.redirect(r.to, 303);
+    error = r.error;
+  } else if (viewer && household) {
+    error = (await card(env, { viewer, household }, them, form, true)) ?? undefined;
+    if (!error) return Astro.redirect(`${here}?done=card`, 303);
+  }
+}
+if (them && viewer && !household) return Astro.redirect(u(`/found?next=${encodeURIComponent(here)}`), 302);
+if (them && household && household.id !== them.id && !Astro.url.searchParams.has('done') && (await canSee(env.DB, household.id, them.id))) return Astro.redirect(u(`/households/${them.id}`), 302);
+const left = !!them && !!household && (await hasCardOn(env.DB, household.id, them.id));
+---
+
+{!them ? (
+  <Base title="Not found"><h1 class="page">This link doesn't go anywhere</h1><p>They may have replaced it. Ask whoever sent it for the new one.</p></Base>
+) : (
+  <Base title={them.name}>
+    <h1 class="page">{them.name}</h1>
+    {!viewer ? (
+      <Join next={here} error={error} lead={`${them.name} would like to be acquainted on Paying Calls, where friends say when they are at home for a short visit. Leave your Card, and when they return it you will see when to call.`} />
+    ) : household!.id === them.id ? (
+      <p>This is your own link, for sending to friends. <a href={u('/household#links')}>Send it</a>.</p>
+    ) : (
+      <>
+        {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+        {left ? (
+          <p data-notice="success">Your Household's Card is on their Salver. When they return it, you will be acquainted, and see when they are at home. <a href={u('/')}>Go on to your week</a>.</p>
+        ) : (
+          <>
+            <p class="page-lead">You are not acquainted yet. Leave your Card; if they return it, each of you will see when the other is at home, and where.</p>
+            <form method="post" class="lt-form">
+              <FoldPicker name={viewer.name} household={household!.name} />
+              <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">Leave your Card</button></div>
+            </form>
+          </>
+        )}
+      </>
+    )}
+  </Base>
+)}
