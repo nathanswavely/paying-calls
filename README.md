@@ -20,6 +20,7 @@ signs people in and sends the email. Start with [CONTEXT.md](CONTEXT.md) for the
   each Household sees the other's At Homes and where to find them.
 - **Societies** are groups that all receive one another; each Household accepts once.
 - **Notifications** go to phones that turn them on, and by email otherwise.
+- **An introduction**, four cards, the first time each person opens it.
 - **Nothing is kept.** An At Home and its Calls are forgotten a day after it ends
   ([ADR-0003](docs/adr/0003-what-is-over-is-forgotten.md)).
 - **Removal reaches here.** Someone removed from swavely.lol is forgotten within minutes.

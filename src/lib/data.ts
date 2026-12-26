@@ -64,12 +64,15 @@ const OPEN_TO = `t.household_id IN (${VISIBLE}) AND (t.society_id IS NULL OR EXI
 // ------------------------------------------------------------------------ Households
 
 /** The Person's Household. Someone listed as Managed who can now sign in begins to act. */
-export async function householdOf(db: D1Database, personId: string): Promise<Household | null> {
-  const r = await db.prepare(`SELECT ${HOUSEHOLD}, m.acts FROM members m JOIN households h ON h.id = m.household_id WHERE m.person_id = ?1`)
-    .bind(personId).first<HouseholdRow & { acts: number }>();
+export async function householdOf(db: D1Database, personId: string): Promise<(Household & { introduced: boolean }) | null> {
+  const r = await db.prepare(`SELECT ${HOUSEHOLD}, m.acts, m.introduced_at FROM members m JOIN households h ON h.id = m.household_id WHERE m.person_id = ?1`)
+    .bind(personId).first<HouseholdRow & { acts: number; introduced_at: number | null }>();
   if (!r) return null;
   if (!r.acts) await db.prepare('UPDATE members SET acts = 1 WHERE person_id = ?1').bind(personId).run();
-  return toHousehold(r);
+  return { ...toHousehold(r), introduced: r.introduced_at !== null };
+}
+export async function introduced(db: D1Database, personId: string) {
+  await db.prepare('UPDATE members SET introduced_at = ?2 WHERE person_id = ?1 AND introduced_at IS NULL').bind(personId, nowSeconds()).run();
 }
 export async function getHousehold(db: D1Database, id: string): Promise<Household | null> {
   const r = await db.prepare(`SELECT ${HOUSEHOLD} FROM households h WHERE h.id = ?1`).bind(id).first<HouseholdRow>();

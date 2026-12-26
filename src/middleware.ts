@@ -20,6 +20,8 @@ const household = defineMiddleware(async (ctx, next) => {
   const viewer = ctx.locals.viewer;
   if (!viewer || isFile(pathname)) return next();
   ctx.locals.household = (await householdOf(getEnv().DB, viewer.id)) ?? undefined;
+  // Once, before their first look at the week: what all this is.
+  if (ctx.locals.household?.introduced === false && ctx.request.method === 'GET' && pathname.replace(/\/$/, '') === u('/').replace(/\/$/, '')) return ctx.redirect(u('/tour'), 302);
   if (ctx.locals.household || pathname === u('/found') || LINKS.some((l) => under(pathname, l))) return next();
   return ctx.redirect(u('/found'), 302);
 });

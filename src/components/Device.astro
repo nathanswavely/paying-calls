@@ -18,11 +18,9 @@ const key = vapidOf(env)?.publicKey ?? '';
     <p>On an iPhone, notifications work once Paying Calls is on your Home Screen.</p>
     <ol class="pc-steps">
       <li>
-        <span>Tap <strong>Share</strong>
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2" /></svg>
-          in the browser's bar. If you don't see it, look behind the <strong>…</strong> button.</span>
+        <span>Tap <svg viewBox="0 0 24 24" width="18" height="18" role="img" aria-label="Page Menu, three short lines," fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h11" /></svg> at the left of the address, then <strong>Share</strong> <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2" /></svg>. If you can already see Share, just tap that.</span>
       </li>
-      <li><span>Scroll down and tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</span></li>
+      <li><span>Tap <strong>View More</strong>, or scroll down, and tap <strong>Add to Home Screen</strong>. Leave <strong>Open as Web App</strong> on, and tap <strong>Add</strong>.</span></li>
       <li><span>Open <strong>Calls</strong> from your Home Screen. It may ask you to sign in once more; then it will ask about notifications.</span></li>
     </ol>
   </div>
@@ -37,11 +35,15 @@ const key = vapidOf(env)?.publicKey ?? '';
   </div>
   <div data-when="on" hidden>
     <p>Notifications are on for this device.</p>
-    <button class="lt-btn" type="button" data-do="off">Turn them off here</button>
+    <div class="row">
+      <button class="lt-btn" type="button" data-do="try">Send me one to try</button>
+      <button class="lt-btn lt-btn-ghost" type="button" data-do="off">Turn them off here</button>
+    </div>
+    <p class="small lt-muted pc-tried" data-tried role="status" hidden></p>
   </div>
   <p data-when="blocked" hidden>Notifications for this site are blocked. Allow them in your device's settings, then come back here.</p>
   <p data-when="none" hidden>This browser can't receive notifications, so you will be sent email instead.</p>
-  <p class="small" data-problem role="alert" hidden></p>
+  <p class="small pc-tried" data-problem role="alert" hidden></p>
 </div>
 
 <script>
@@ -53,6 +55,10 @@ const key = vapidOf(env)?.publicKey ?? '';
   const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
   const bytes = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
+  /** A phone may never answer, in place of saying no. */
+  const within = <T,>(work: Promise<T>, seconds = 20) => Promise.race([work, new Promise<never>((_, no) => setTimeout(() => no(new Error('no answer')), seconds * 1000))]);
+  const subOf = async (box: HTMLElement) => (await navigator.serviceWorker.getRegistration(box.dataset.scope))?.pushManager.getSubscription();
+
   async function draw(box: HTMLElement) {
     const show = (...names: string[]) => box.querySelectorAll<HTMLElement>('[data-when]').forEach((el) => (el.hidden = !names.includes(el.dataset.when!)));
     const can = !!box.dataset.key && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -63,8 +69,7 @@ const key = vapidOf(env)?.publicKey ?? '';
     box.querySelector<HTMLElement>('[data-install-help]')!.hidden = !!install;
     if (!can) return show('none', ...extra);
     if (Notification.permission === 'denied') return show('blocked', ...extra);
-    const reg = await navigator.serviceWorker.getRegistration(box.dataset.scope);
-    const sub = await reg?.pushManager.getSubscription();
+    const sub = await within(subOf(box), 4).catch(() => null);
     // Said again to the server each time: it may have forgotten, or this may be someone else signing in.
     if (sub && Notification.permission === 'granted' && (await tell(box, sub.toJSON()))) {
       show('on', ...extra);
@@ -74,9 +79,10 @@ const key = vapidOf(env)?.publicKey ?? '';
   const tell = (box: HTMLElement, body: object) =>
     fetch(box.dataset.push!, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.ok, () => false);
 
-  async function act(box: HTMLElement, what: string) {
+  async function act(box: HTMLElement, what: string, button: HTMLButtonElement) {
     const problem = box.querySelector<HTMLElement>('[data-problem]')!;
     problem.hidden = true;
+    button.disabled = true;
     try {
       if (what === 'install' && install) {
         await install.prompt();
@@ -85,28 +91,36 @@ const key = vapidOf(env)?.publicKey ?? '';
         // Asked for first, while the tap still counts as one: iPhone insists.
         if ((await Notification.requestPermission()) !== 'granted') return draw(box);
         const reg = await navigator.serviceWorker.register(box.dataset.sw!, { scope: box.dataset.scope });
-        await new Promise<void>((ok) => {
+        await within(new Promise<void>((ok) => {
           const w = reg.active ? null : (reg.installing ?? reg.waiting);
           if (!w) return ok();
           w.addEventListener('statechange', () => w.state === 'activated' && ok());
-        });
-        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(box.dataset.key!) });
+        }));
+        const sub = await within(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(box.dataset.key!) }));
         if (!(await tell(box, sub.toJSON()))) { await sub.unsubscribe(); throw new Error('not saved'); }
+      } else if (what === 'try') {
+        const sub = await within(subOf(box));
+        if (!sub || !(await tell(box, { action: 'try', endpoint: sub.endpoint }))) throw new Error('not sent');
+        const tried = box.querySelector<HTMLElement>('[data-tried]')!;
+        tried.textContent = "Sent. If nothing appears within a minute, check that notifications are allowed for Calls in your device's settings.";
+        tried.hidden = false;
       } else if (what === 'off') {
-        const sub = await (await navigator.serviceWorker.getRegistration(box.dataset.scope))?.pushManager.getSubscription();
+        const sub = await within(subOf(box));
         if (sub) { await tell(box, { action: 'off', endpoint: sub.endpoint }); await sub.unsubscribe(); }
       }
     } catch {
       problem.textContent = "That didn't work. Check the connection and try again.";
       problem.hidden = false;
+    } finally {
+      button.disabled = false;
     }
     return draw(box);
   }
   const drawAll = () => document.querySelectorAll<HTMLElement>('.pc-device').forEach((b) => void draw(b));
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); install = e as Install; drawAll(); });
   document.addEventListener('click', (e) => {
-    const b = (e.target as Element).closest?.<HTMLElement>('.pc-device [data-do]');
-    if (b) void act(b.closest<HTMLElement>('.pc-device')!, b.dataset.do!);
+    const b = (e.target as Element).closest?.<HTMLButtonElement>('.pc-device [data-do]');
+    if (b) void act(b.closest<HTMLElement>('.pc-device')!, b.dataset.do!, b);
   });
   document.addEventListener('lol:swap', drawAll);
   drawAll();

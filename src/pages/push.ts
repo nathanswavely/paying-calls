@@ -1,10 +1,10 @@
 import type { APIRoute } from 'astro';
 import { getEnv } from '../lib/env';
 import { nowSeconds } from '../lib/data';
-import { isPushService, isSubscriptionKeys } from '../lib/push';
+import { isPushService, isSubscriptionKeys, sendPush, type Subscription } from '../lib/push';
 import { vapidOf } from '../lib/notices';
 
-/** A browser subscribing to push, or giving it up. Called by src/components/Device.astro. */
+/** A browser subscribing to push, giving it up, or asking for one to try. Called by src/components/Device.astro. */
 export const POST: APIRoute = async ({ request, locals }) => {
   const env = getEnv();
   const viewer = locals.viewer!;
@@ -15,6 +15,13 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (body.action === 'off') {
     await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?1 AND person_id = ?2').bind(endpoint, viewer.id).run();
     return no(204);
+  }
+  if (body.action === 'try') {
+    const keys = vapidOf(env);
+    const sub = await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE endpoint = ?1 AND person_id = ?2').bind(endpoint, viewer.id).first<Subscription>();
+    if (!keys || !sub) return no(404);
+    const sent = await sendPush(sub, keys, { title: 'Notifications are working', body: 'This is how Paying Calls will reach you.', path: '/calls/notices', tag: 'try' }, 300);
+    return no(sent === 'sent' ? 204 : 502);
   }
   const p256dh = String(body?.keys?.p256dh ?? '');
   const auth = String(body?.keys?.auth ?? '');

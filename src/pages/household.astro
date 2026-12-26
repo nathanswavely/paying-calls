@@ -105,6 +105,11 @@ const said: Record<string, string> = { saved: 'Saved.', removed: 'Taken off.', r
     <p><a href={u('/notices')}>Choose what you hear about</a>, and set up this device.</p>
   </section>
 
+  <section>
+    <h2 class="section">How it works</h2>
+    <p><a href={u('/tour')}>See the introduction again</a>.</p>
+  </section>
+
   <section id="leave">
     <h2 class="section">Leave</h2>
     <p class="small lt-muted">{last ? 'You are the last who signs in, so the Household ends with you: its At Homes, its Salver and its place in every Society are deleted.' : 'The rest of the Household carries on without you.'} Your account on <a href={hubUrl(env, '/')}>swavely.lol</a> is not touched.</p>

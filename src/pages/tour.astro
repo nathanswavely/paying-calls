@@ -1,0 +1,83 @@
+---
+import Base from '../layouts/Base.astro';
+import CallingCard from '../components/CallingCard.astro';
+import { getEnv, u } from '../lib/env';
+import { FOLDS, introduced } from '../lib/data';
+
+/**
+ * The introduction: four cards, once per Person, before their first look at the week
+ * (src/middleware.ts), and again from the Household page whenever they like. "Skip" and
+ * "Begin" are the same button to the server. The names are out of Pride and Prejudice.
+ */
+if (Astro.request.method === 'POST') {
+  await introduced(getEnv().DB, Astro.locals.viewer!.id);
+  return Astro.redirect(u('/'), 303);
+}
+const shown = FOLDS.filter((f) => f.fold !== 'visit');
+---
+
+<Base title="Paying Calls" walk={false} nav={false}>
+  <form class="pc-tour" id="tour" method="post">
+    <div class="pc-tour-top"><span id="tour-count" aria-live="polite">1 of 4</span><button class="lt-btn lt-btn-ghost" type="submit">Skip</button></div>
+
+    <section>
+      <div class="pc-tour-art" aria-hidden="true">
+        <span class="pc-card pc-card-big" data-fold="visit"><span class="pc-card-name">Mr. Bingley</span><span class="pc-card-house">Netherfield</span></span>
+      </div>
+      <h1 tabindex="-1">Bring back the social call</h1>
+      <p>In another time, friends turned up at the door, stayed a quarter of an hour and carried off all the news. Wouldn't it be nice to do that again?</p>
+    </section>
+
+    <section hidden>
+      <div class="pc-tour-art" aria-hidden="true">
+        <span class="pc-card pc-card-big"><span class="pc-card-house">The Bennets</span><span class="pc-card-name">At Home</span><span class="pc-card-house">Saturday, two until four</span></span>
+      </div>
+      <h1 tabindex="-1">Keep an At Home</h1>
+      <p>Name the hours you will receive. Friends may walk straight in, or must ask first, as you please. When they keep theirs, go and call.</p>
+    </section>
+
+    <section hidden>
+      <div class="pc-tour-art" aria-hidden="true">
+        <div class="pc-tour-folds">
+          {shown.map((f) => <div><CallingCard name="Elizabeth Bennet" fold={f.fold} />{f.means}</div>)}
+        </div>
+      </div>
+      <h1 tabindex="-1">Leave a Card</h1>
+      <p>Thinking of a friend? Leave a Card from wherever you are. It bears your name and not a word more. Turn down a corner and they will take your meaning.</p>
+    </section>
+
+    <section hidden>
+      <div class="pc-tour-art" aria-hidden="true">
+        <div class="pc-tour-pair">
+          <CallingCard name="Charlotte Lucas" household="The Lucases" fold="none" />
+          <CallingCard name="Elizabeth Bennet" household="The Bennets" fold="none" />
+        </div>
+      </div>
+      <h1 tabindex="-1">Make an acquaintance</h1>
+      <p>Send a friend your Household's link. They leave a Card, you return it, and from that day you may call on each other.</p>
+    </section>
+
+    <div class="pc-tour-foot">
+      <button class="lt-btn lt-btn-ghost" type="button" data-tour="back" hidden>Back</button>
+      <button class="lt-btn lt-btn-primary" type="submit" data-tour="next">Next</button>
+    </div>
+  </form>
+  <script>
+    const tour = document.getElementById('tour')!;
+    const steps = [...tour.querySelectorAll('section')];
+    const back = tour.querySelector<HTMLElement>('[data-tour="back"]')!;
+    const next = tour.querySelector<HTMLElement>('[data-tour="next"]')!;
+    let at = 0;
+    const show = (n: number) => {
+      at = n;
+      steps.forEach((s, i) => (s.hidden = i !== n));
+      document.getElementById('tour-count')!.textContent = `${n + 1} of ${steps.length}`;
+      back.hidden = n === 0;
+      next.textContent = n === steps.length - 1 ? 'Begin' : 'Next';
+      steps[n].querySelector('h1')!.focus({ preventScroll: true });
+    };
+    back.addEventListener('click', () => show(at - 1));
+    // On the last one it is let through, and the form is sent.
+    next.addEventListener('click', (e) => { if (at < steps.length - 1) { e.preventDefault(); show(at + 1); } });
+  </script>
+</Base>

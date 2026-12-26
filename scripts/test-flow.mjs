@@ -200,13 +200,17 @@ async function main() {
   check(saw(await homer.get('/found'), 'The Simpsons'), 'and a name is suggested');
   await homer.post('/found', { name: 'The Simpsons' });
   const simpsons = homeOf('p_homer');
-  check(!!simpsons && (await homer.get('/')).ok, 'Homer founds The Simpsons');
+  check(!!simpsons && (await homer.get('/')).location?.endsWith('/tour'), 'Homer founds The Simpsons, and is introduced to it all');
+  check((await homer.get('/at-homes')).ok && saw(await homer.get('/tour'), 'Bring back the social call'), 'which stands in the way of nothing else');
+  check((await homer.post('/tour', {})).location.endsWith('/calls/') && (await homer.get('/')).ok, 'and happens once');
   await homer.post('/found', { name: 'Another' });
   check(one('SELECT count(*) FROM households') === 1, 'and cannot found a second');
   const links = () => sql('SELECT card_link, member_link FROM households WHERE id = ?', simpsons)[0];
   check((await marge.get(`/h/${links().member_link}`)).ok, "Marge opens the member's link");
   await marge.post(`/h/${links().member_link}`, { action: 'move-in' });
   check(homeOf('p_marge') === simpsons, 'and joins');
+  check((await marge.get('/')).location?.endsWith('/tour'), 'Marge is introduced for herself');
+  await marge.post('/tour', {});
   await homer.post('/household', { action: 'list', person: 'p_bart' });
   check(one("SELECT acts FROM members WHERE person_id = 'p_bart'") === 0, 'Bart, Managed, is listed and does not act');
   await homer.post('/household', { action: 'list', person: 'p_abe' });
@@ -228,11 +232,13 @@ async function main() {
   check(back.location.endsWith(card()), 'and comes back to the link');
   check((await dave.post('/found?next=https://evil.example/', { name: 'x' })).location.startsWith('/calls'), 'never being sent anywhere else');
   const hales = homeOf(davePerson.id);
+  await dave.post('/tour', {});
   await dave.post(card(), { action: 'card', fold: 'congratulation' });
   check(one('SELECT fold FROM cards WHERE household_id = ? AND person_id = ?', simpsons, davePerson.id) === 'congratulation', 'his Card lies on their Salver');
   check((await dave.get(`/households/${simpsons}`)).status === 404, 'which does not yet show him the Household');
   const daveCard = one('SELECT id FROM cards WHERE person_id = ?', davePerson.id);
   check((await patty.get('/')).location.endsWith('/found') && (await patty.post('/found', { name: 'The Bouviers' })).status === 303, 'Patty founds The Bouviers');
+  await patty.post('/tour', {});
   await patty.post('/salver', { action: 'return', card: daveCard });
   check(one('SELECT count(*) FROM acquaintances') === 0, "nobody can return a Card from another's Salver");
   await patty.post(`/households/${simpsons}`, { action: 'card', fold: 'none' });
@@ -245,6 +251,9 @@ async function main() {
   const on = async (who, name) => (await who.json('/push', device(name))).status;
   check((await on(homer, 'homer')) === 204 && (await on(dave, 'dave')) === 204 && (await on(patty, 'patty')) === 204, 'Homer, Dave and Patty turn on notifications');
   check((await dave.json('/push', { ...device('x'), endpoint: 'https://evil.example/x' })).status === 400, 'only a real push service may be named');
+  check((await dave.json('/push', { action: 'try', endpoint: device('dave-2').endpoint })).status === 404, 'a device not turned on cannot be tried');
+  check((await patty.json('/push', { action: 'try', endpoint: `http://127.0.0.1:${PUSH_PORT}/homer` })).status === 404, "nor someone else's");
+  check((await homer.json('/push', { action: 'try', endpoint: `http://127.0.0.1:${PUSH_PORT}/homer` })).status === 204 && !!(await heard('homer', 'Notifications are working')), "Homer's own can");
 
   // ---------------------------------------------------- a Drop-in At Home, right now ----
   const now = await homer.post('/at-homes', { action: 'now', hours: '2', mode: 'drop-in' });

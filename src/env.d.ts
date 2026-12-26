@@ -22,6 +22,6 @@ declare namespace App {
     /** The signed-in Person, if any (the kit's toolGuard). Only the two links and founding go without a Household. */
     viewer?: import('@swavely-lol/kit/contract').Viewer;
     /** Their Household, if they have one (src/middleware.ts). */
-    household?: import('./lib/data').Household;
+    household?: import('./lib/data').Household & { introduced: boolean };
   }
 }

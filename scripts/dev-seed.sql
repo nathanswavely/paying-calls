@@ -24,3 +24,5 @@ INSERT INTO cards (id, household_id, person_id, from_household_id, fold, left_at
   ('cd_1', 'hh_simpsons', 'p_abe',   'hh_abe',      'visit',          unixepoch() - 90000),
   ('cd_2', 'hh_simpsons', 'p_patty', 'hh_bouviers', 'congratulation', unixepoch() - 200000),
   ('cd_3', 'hh_simpsons', 'p_lisa',  'hh_lisa',     'none',           unixepoch() - 3600);
+-- Marge has yet to see the introduction; the rest have.
+UPDATE members SET introduced_at = 0 WHERE person_id <> 'p_marge';
