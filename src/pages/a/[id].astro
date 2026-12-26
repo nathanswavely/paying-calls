@@ -4,6 +4,7 @@ import Audience from '../../components/Audience.astro';
 import { getEnv, u } from '../../lib/env';
 import { call, me, namesOf, readWindow, withdraw } from '../../lib/acts';
 import { answerCall, callOff, callsOn, changeAtHome, getAtHome, getHousehold, mayAttend, nowSeconds, societiesOf } from '../../lib/data';
+import { postCalledOff, postChanged } from '../../lib/channel';
 import { later, tellAnswer, tellCalledOff } from '../../lib/notices';
 import { capital, clockWords, halfHours, local, whenWords } from '../../lib/time';
 
@@ -32,6 +33,7 @@ if (a && allowed && Astro.request.method === 'POST') {
     if (told) later(tellAnswer(env, a, told, action));
   } else if (ours && action === 'call-off') {
     later(tellCalledOff(env, await callOff(db, [a])));
+    later(postCalledOff(env, [a]));
     return Astro.redirect(u('/at-homes'), 303);
   } else if (ours && action === 'change') {
     const r = await readWindow(env, who, form);
@@ -39,6 +41,7 @@ if (a && allowed && Astro.request.method === 'POST') {
     else {
       const c = await changeAtHome(db, a, r.input);
       later(tellCalledOff(env, c.told));
+      later(postChanged(env, a, c.id));
       return Astro.redirect(u(`/a/${c.id}?done=${c.told.length ? 'remade' : 'changed'}`), 303);
     }
   }

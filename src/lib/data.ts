@@ -42,7 +42,8 @@ export interface AtHome {
 export type CallState = 'announced' | 'asked' | 'welcome' | 'not-today';
 export interface Call { id: string; atHomeId: string; personId: string; about: string | null; state: CallState }
 export interface Card { id: string; householdId: string; personId: string; fromHouseholdId: string | null; fromName: string | null; fold: Fold; leftAt: number }
-export interface Society { id: string; name: string; organizerId: string }
+/** `onDiscord`: At Homes kept to it are posted to a Discord channel (docs/adr/0004). */
+export interface Society { id: string; name: string; organizerId: string; onDiscord: boolean }
 export interface Standing { id: string; weekday: number; starts: string; ends: string; mode: Mode; societyId: string | null; societyName: string | null }
 
 interface HouseholdRow { id: string; name: string; direction: string | null; default_mode: Mode; away_until: string | null; card_link: string; member_link: string }
@@ -419,16 +420,17 @@ export async function returnCard(db: D1Database, householdId: string, personId: 
 
 // -------------------------------------------------------------------------- Societies
 
-const toSociety = (r: Row): Society => ({ id: r.id as string, name: r.name as string, organizerId: r.organizer_id as string });
+const toSociety = (r: Row): Society => ({ id: r.id as string, name: r.name as string, organizerId: r.organizer_id as string, onDiscord: !!r.on_discord });
+const ON_DISCORD = 'EXISTS (SELECT 1 FROM society_channels c WHERE c.society_id = s.id) AS on_discord';
 
 export async function societiesOf(db: D1Database, householdId: string): Promise<{ joined: Society[]; invited: Society[] }> {
-  const { results } = await db.prepare('SELECT s.*, m.accepted_at FROM societies s JOIN society_households m ON m.society_id = s.id WHERE m.household_id = ?1 ORDER BY s.name COLLATE NOCASE').bind(householdId).all<Row>();
+  const { results } = await db.prepare(`SELECT s.*, m.accepted_at, ${ON_DISCORD} FROM societies s JOIN society_households m ON m.society_id = s.id WHERE m.household_id = ?1 ORDER BY s.name COLLATE NOCASE`).bind(householdId).all<Row>();
   return { joined: results.filter((r) => r.accepted_at !== null).map(toSociety), invited: results.filter((r) => r.accepted_at === null).map(toSociety) };
 }
 /** A Society as one of its Households, or one invited, sees it; null to anyone else. */
 export async function getSociety(db: D1Database, id: string, householdId: string): Promise<{ society: Society; accepted: boolean; households: { id: string; name: string; accepted: boolean }[] } | null> {
   const [s, m] = await db.batch<Row>([
-    db.prepare('SELECT * FROM societies WHERE id = ?1').bind(id),
+    db.prepare(`SELECT s.*, ${ON_DISCORD} FROM societies s WHERE s.id = ?1`).bind(id),
     db.prepare('SELECT h.id, h.name, m.accepted_at FROM society_households m JOIN households h ON h.id = m.household_id WHERE m.society_id = ?1 ORDER BY m.accepted_at IS NULL, m.accepted_at, h.name').bind(id),
   ]);
   const me = m.results.find((r) => r.id === householdId);

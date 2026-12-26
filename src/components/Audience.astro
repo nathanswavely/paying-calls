@@ -17,7 +17,7 @@ const { mode, societies, societyId = null } = Astro.props;
     <span>Who may come?</span>
     <select class="lt-field" name="society">
       <option value="">Everyone we're acquainted with</option>
-      {societies.map((s) => <option value={s.id} selected={s.id === societyId}>Only {s.name}</option>)}
+      {societies.map((s) => <option value={s.id} selected={s.id === societyId}>Only {s.name}{s.onDiscord && ' (posted to Discord)'}</option>)}
     </select>
   </label>
 )}

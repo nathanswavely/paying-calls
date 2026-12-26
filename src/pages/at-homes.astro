@@ -4,6 +4,7 @@ import Audience from '../components/Audience.astro';
 import { getEnv, u } from '../lib/env';
 import { me, readAudience, readWindow, receiveNow } from '../lib/acts';
 import { addStanding, callsOnUs, clean, createAtHome, endPause, endStanding, nowSeconds, ownAtHomes, pause, societiesOf, standingOf } from '../lib/data';
+import { postCalledOff, postHabit, postHabitEnded, postSet } from '../lib/channel';
 import { later, tellCalledOff } from '../lib/notices';
 import { WEEKDAYS, addDays, capital, dayWords, isClock, isDay, local, spanWords, weekdayOf, whenWords } from '../lib/time';
 
@@ -26,7 +27,7 @@ if (Astro.request.method === 'POST') {
   } else if (action === 'day') {
     const r = await readWindow(env, who, form);
     if (r.error !== null) error = r.error;
-    else { await createAtHome(db, household.id, r.input); done = 'day'; }
+    else { later(postSet(env, await createAtHome(db, household.id, r.input))); done = 'day'; }
   } else if (action === 'habit') {
     const audience = await readAudience(env, who, form);
     const weekday = Number(form.get('weekday'));
@@ -36,15 +37,26 @@ if (Astro.request.method === 'POST') {
     else if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6 || !isClock(starts) || !isClock(ends)) error = 'Give a day of the week, and when you begin and leave off.';
     else if (ends <= starts) error = 'It has to end after it begins, on the same day.';
     else if ((await standingOf(db, household.id)).length >= 14) error = 'That is a great many habits. Give one up first.';
-    else { await addStanding(db, household.id, { weekday, starts, ends, ...audience }); done = 'habit'; }
+    else {
+      const habit = { weekday, starts, ends, ...audience };
+      await addStanding(db, household.id, habit);
+      later(postHabit(env, household, habit));
+      done = 'habit';
+    }
   } else if (action === 'end-habit') {
-    await endStanding(db, household.id, String(form.get('id') ?? ''));
+    const habit = (await standingOf(db, household.id)).find((s) => s.id === form.get('id'));
+    if (habit) { await endStanding(db, household.id, habit.id); later(postHabitEnded(env, household, habit)); }
     done = 'habit-ended';
   } else if (action === 'pause') {
     const until = clean(form.get('until'), 10);
     if (!isDay(until) || until <= today) error = 'Give the day you will be receiving again. It has to be after today.';
     else if (until > addDays(today, 366)) error = 'That is more than a year away.';
-    else { later(tellCalledOff(env, await pause(db, household.id, until))); done = 'paused'; }
+    else {
+      const within = (await ownAtHomes(db, household.id)).filter((a) => a.day < until);
+      later(tellCalledOff(env, await pause(db, household.id, until)));
+      later(postCalledOff(env, within));
+      done = 'paused';
+    }
   } else if (action === 'receive-again') { await endPause(db, household.id); done = 'back'; }
   if (!error) return Astro.redirect(u(`/at-homes?done=${done}`), 303);
 }

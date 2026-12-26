@@ -3,6 +3,7 @@
  * for them, and web push against RFC 8291's own example. Exits non-zero on a broken rule.
  */
 import { AHEAD_DAYS, addDays, areOrIs, clockWords, dayWords, endOfNow, halfHours, instant, isClock, isDay, local, spanWords, standingDays, weekdayOf, weeklyDue, whenWords } from '../src/lib/time.ts';
+import { plain, readWebhook } from '../src/lib/discord.ts';
 import { encrypt, fromB64url, isPushService, isSubscriptionKeys, toB64url, toJwk, vapidHeader } from '../src/lib/push.ts';
 
 let failures = 0;
@@ -56,6 +57,12 @@ check(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromB6
 check(['https://fcm.googleapis.com/fcm/send/x', 'https://web.push.apple.com/x', 'https://updates.push.services.mozilla.com/x', 'https://wns2-by3p.notify.windows.com/x'].every((e) => isPushService(e)), 'real push services');
 check(!['http://fcm.googleapis.com/x', 'https://evil.example/x', 'https://fcm.googleapis.com.evil.example/x', 'https://notpush.apple.com/x', 'https://fcm.googleapis.com:8443/x', 'https://a@fcm.googleapis.com/x', 'nonsense', ''].some((e) => isPushService(e)), 'and nothing else');
 check(isSubscriptionKeys(sub.p256dh, sub.auth) && !isSubscriptionKeys('abc', sub.auth) && !isSubscriptionKeys(sub.p256dh, '') && !isSubscriptionKeys('%%', '%%'), 'keys are checked');
+
+const token = 'aB3_-'.repeat(14).slice(0, 68);
+const hook = `https://discord.com/api/webhooks/123456789012345678/${token}`;
+check([hook, ` ${hook} `, `${hook}?wait=true`, hook.replace('discord.com', 'discordapp.com'), hook.replace('discord.com', 'canary.discord.com'), hook.replace('/api/', '/api/v10/')].every((a) => readWebhook(a)?.id === '123456789012345678' && readWebhook(a)?.token === token), 'webhook addresses, however Discord writes them');
+check(![hook.replace('https', 'http'), hook.replace('discord.com', 'discord.com.evil.example'), hook.replace('discord.com', 'evil.example'), hook.replace('https://', 'https://discord.com@evil.example/'), `${hook}/../../x`, `https://evil.example/?${hook}`, 'https://discord.com/channels/1/2', ''].some((a) => readWebhook(a)), 'and nothing else');
+same(plain('**@everyone** [x](https://a.b)'), '\\*\\*\\@everyone\\*\\* \\[x\\]\\(https\\://a.b\\)', 'a name is only a name to Discord');
 
 if (failures) { console.error(`rules: ${failures} broken`); process.exit(1); }
 console.log('rules: all hold');

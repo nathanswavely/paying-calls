@@ -2,7 +2,8 @@
 import Base from '../../layouts/Base.astro';
 import { getEnv, u } from '../../lib/env';
 import { me } from '../../lib/acts';
-import { acceptSociety, clean, getSociety, invite, leaveSociety, mayInvite, renameSociety } from '../../lib/data';
+import { acceptSociety, clean, getSociety, invite, leaveSociety, mayInvite, ownAtHomes, renameSociety } from '../../lib/data';
+import { connect, disconnect, postCalledOff } from '../../lib/channel';
 import { later, tellCalledOff, tellInvited, tellJoined } from '../../lib/notices';
 
 /** A Society: who is in it, an invitation to accept, and, for its organizer, whom to bring in. */
@@ -15,6 +16,12 @@ const s = await getSociety(db, id, household.id);
 if (!s) Astro.response.status = 404;
 const organizes = s?.society.organizerId === household.id;
 let error: string | null = null;
+/** Out of the Society, by leaving or by being taken out; its channel hears which hours went. */
+async function goes(householdId: string) {
+  const kept = (await ownAtHomes(db, householdId)).filter((a) => a.societyId === id);
+  later(tellCalledOff(env, await leaveSociety(db, id, householdId)));
+  later(postCalledOff(env, kept));
+}
 
 if (s && Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -24,7 +31,7 @@ if (s && Astro.request.method === 'POST') {
     if (await acceptSociety(db, id, household.id)) later(tellJoined(env, s.society, household, s.households.filter((h) => h.accepted).map((h) => h.id)));
     done = 'joined';
   } else if (action === 'leave') {
-    later(tellCalledOff(env, await leaveSociety(db, id, household.id)));
+    await goes(household.id);
     return Astro.redirect(u('/acquaintance?done=left'), 303);
   } else if (organizes && action === 'invite') {
     const asked = await invite(db, household.id, id, form.getAll('household').map(String));
@@ -33,20 +40,26 @@ if (s && Astro.request.method === 'POST') {
     done = 'invited';
   } else if (organizes && action === 'take-out') {
     const other = String(form.get('household') ?? '');
-    if (other !== household.id && s.households.some((h) => h.id === other)) later(tellCalledOff(env, await leaveSociety(db, id, other)));
+    if (other !== household.id && s.households.some((h) => h.id === other)) await goes(other);
     done = 'out';
   } else if (organizes && action === 'rename') {
     const name = clean(form.get('name'), 60);
     if (!name) error = 'Give the Society a name.';
     else await renameSociety(db, id, name);
     done = 'renamed';
+  } else if (organizes && action === 'connect') {
+    error = await connect(env, s.society, household, String(form.get('webhook') ?? '').slice(0, 400));
+    done = 'connected';
+  } else if (organizes && action === 'disconnect') {
+    await disconnect(db, id);
+    done = 'disconnected';
   }
   if (!error) return Astro.redirect(done ? `${here}?done=${done}` : here, 303);
 }
 const candidates = organizes ? await mayInvite(db, household.id, id) : [];
 const organizer = s?.households.find((h) => h.id === s.society.organizerId);
 const done = Astro.url.searchParams.get('done');
-const said: Record<string, string> = { joined: 'You are in. Their At Homes are on your week now.', invited: 'Asked. Each Household accepts once.', out: 'Taken out.', renamed: 'Renamed.' };
+const said: Record<string, string> = { joined: 'You are in. Their At Homes are on your week now.', invited: 'Asked. Each Household accepts once.', out: 'Taken out.', renamed: 'Renamed.', connected: 'Connected. A first message is in the channel, and the other Households have been told.', disconnected: 'Disconnected. Nothing more will be posted.' };
 ---
 
 {!s ? (
@@ -62,6 +75,7 @@ const said: Record<string, string> = { joined: 'You are in. Their At Homes are o
       <section class="pc-first">
         <p class="pc-state">{organizer?.name} would like {household.name} in this Society.</p>
         <p>Every Household in it will see your At Homes and where to find you, and you will see theirs. That includes Households {organizer?.name} may add later, whom you may not know. You can leave whenever you like.</p>
+        {s.society.onDiscord && <p>This Society is connected to a Discord channel. When you set hours for it alone, your Household's name and the hours are posted there. Your address never is.</p>}
         <div class="row">
           <form method="post"><input type="hidden" name="action" value="accept" /><button class="lt-btn lt-btn-primary" type="submit">Accept for our Household</button></form>
           <form method="post"><input type="hidden" name="action" value="leave" /><button class="lt-btn" type="submit">Decline</button></form>
@@ -111,6 +125,31 @@ const said: Record<string, string> = { joined: 'You are in. Their At Homes are o
           </form>
         </section>
       </>
+    )}
+
+    {s.accepted && (organizes || s.society.onDiscord) && (
+      <section id="discord">
+        <h2 class="section">Discord</h2>
+        {s.society.onDiscord && <p>Connected. When a Household sets hours for {s.society.name} alone, its name and the hours are posted to a Discord channel, where people outside the Society may see them. Addresses are never posted, and neither are hours open to everyone.</p>}
+        {organizes && s.society.onDiscord && (
+          <form method="post" onsubmit={"return confirm('Stop posting to Discord?')"}><input type="hidden" name="action" value="disconnect" /><button class="lt-btn" type="submit">Disconnect</button></form>
+        )}
+        {organizes && !s.society.onDiscord && (
+          <>
+            <p>Post to a Discord channel when a Household sets hours for {s.society.name} alone. It shows the Household's name and the hours to everyone in that channel, even people outside the Society, but never an address. The other Households will be told.</p>
+            <ol class="pc-steps">
+              <li><span>In Discord, open the channel's settings, then <strong>Integrations</strong>, then <strong>Webhooks</strong>. You need permission to manage webhooks there.</span></li>
+              <li><span>Make a <strong>New Webhook</strong> and tap <strong>Copy Webhook URL</strong>.</span></li>
+              <li><span>Paste it here. Keep it to yourself: anyone who has it can post to that channel.</span></li>
+            </ol>
+            <form method="post" class="lt-form pc-narrow">
+              <input type="hidden" name="action" value="connect" />
+              <label class="lt-label"><span>Webhook URL</span><input class="lt-field" type="url" name="webhook" maxlength="400" autocomplete="off" spellcheck="false" placeholder="https://discord.com/api/webhooks/…" required /></label>
+              <div class="lt-actions"><button class="lt-btn" type="submit">Connect the channel</button></div>
+            </form>
+          </>
+        )}
+      </section>
     )}
 
     {s.accepted && (

@@ -4,6 +4,7 @@ import CallingCard from '../components/CallingCard.astro';
 import { getEnv, u } from '../lib/env';
 import { call, dismiss, me, namesOf, withdraw } from '../lib/acts';
 import { callOff, callsBy, callsOnUs, cameToNothing, endPause, nowSeconds, openAtHomes, ownAtHomes, salverOf, societiesOf, visibleHouseholds } from '../lib/data';
+import { postCalledOff } from '../lib/channel';
 import { later, tellCalledOff } from '../lib/notices';
 import { DAY, areOrIs, capital, clockWords, dateWords, dayWords, local, spanWords, WEEKDAYS, weekdayOf, whenWords } from '../lib/time';
 
@@ -22,7 +23,7 @@ if (Astro.request.method === 'POST') {
   else if (action === 'dismiss') await dismiss(env, who, form);
   else if (action === 'call-off') {
     const a = (await ownAtHomes(db, household.id)).find((x) => x.id === form.get('at'));
-    if (a) later(tellCalledOff(env, await callOff(db, [a])));
+    if (a) { later(tellCalledOff(env, await callOff(db, [a]))); later(postCalledOff(env, [a])); }
   } else if (action === 'receive-again') await endPause(db, household.id);
   if (!error) return Astro.redirect(u('/'), 303);
 }

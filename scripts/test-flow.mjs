@@ -119,10 +119,29 @@ function decrypt(d, body) {
   const plain = Buffer.concat([open.update(sealed.subarray(0, -16)), open.final()]);
   return JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString());
 }
+// ------------------------------------------------------------------ and a Discord ----
+const HOOK = `/api/webhooks/123456789012345678/${'t'.repeat(68)}`;
+const posts = [];
+let hookGone = false;
+function discord(url, body, res) {
+  if (url !== HOOK || hookGone) return res.writeHead(404).end();
+  posts.push(JSON.parse(body));
+  res.writeHead(204).end();
+}
+/** The next thing posted in the channel with these words. */
+async function posted(words, ms = 5000) {
+  for (let i = 0; i < ms / 50; i++) {
+    const at = posts.findIndex((p) => p.content.includes(words));
+    if (at >= 0) return posts.splice(at, 1)[0];
+    await sleep(50);
+  }
+  return null;
+}
 const pushService = createServer((req, res) => {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
+    if (req.url.startsWith('/api/webhooks/')) return discord(req.url, Buffer.concat(chunks).toString(), res);
     const name = req.url.slice(1);
     if (goneDevices.has(name)) return res.writeHead(410).end();
     if (!devices.has(name)) return res.writeHead(404).end();
@@ -177,7 +196,7 @@ async function main() {
   const { d: priv } = await webcrypto.subtle.exportKey('jwk', pair.privateKey);
   start(HUB, HUB_PORT, ['--var', 'ADMIN_EMAILS:homer@example.com']);
   await up(`${hubAt}/healthz`);
-  const tool = start(TOOL, TOOL_PORT, ['--test-scheduled', '--var', `VAPID_PUBLIC_KEY:${pub}`, '--var', `VAPID_PRIVATE_KEY:${priv}`, '--var', `PUSH_TEST_ORIGIN:http://127.0.0.1:${PUSH_PORT}`]);
+  const tool = start(TOOL, TOOL_PORT, ['--test-scheduled', '--var', `VAPID_PUBLIC_KEY:${pub}`, '--var', `VAPID_PRIVATE_KEY:${priv}`, '--var', `PUSH_TEST_ORIGIN:http://127.0.0.1:${PUSH_PORT}`, '--var', `DISCORD_TEST_ORIGIN:http://127.0.0.1:${PUSH_PORT}`]);
   await up(`${toolAt}/healthz`);
   hubDb = open(HUB); toolDb = open(TOOL);
 
@@ -356,6 +375,60 @@ async function main() {
   check((await patty.get(`/a/${only}`)).ok && (await dave.get(`/a/${only}`)).status === 404, 'an At Home for the Society is hidden from a friend outside it');
   await dave.post('/at-homes', { action: 'day', day: day(6), starts: '14:00', ends: '16:00', mode: 'drop-in', society: so });
   check(one('SELECT count(*) FROM at_homes WHERE household_id = ?', hales) === 0, 'and nobody outside can address one to it');
+
+  // ------------------------------------------------- its Discord channel ----
+  const ours = `/societies/${so}`;
+  const webhook = `https://discord.com${HOOK}`;
+  check(saw(await homer.post(ours, { action: 'connect', webhook: `http://127.0.0.1:${PUSH_PORT}${HOOK}` }), "isn't a Discord webhook"), 'only a Discord address can be connected');
+  check(saw(await homer.post(ours, { action: 'connect', webhook: webhook.slice(0, -1) + 'x' }), "doesn't know that webhook") && !one('SELECT count(*) FROM society_channels'), 'and only one Discord knows');
+  await patty.post(ours, { action: 'connect', webhook });
+  check(!one('SELECT count(*) FROM society_channels') && !posts.length, 'and only by the organizer');
+  const mail = () => (tool.log.match(/notice society: \d+ pushed, 2 by email/g) ?? []).length;
+  const mailed = mail();
+  await homer.post(ours, { action: 'connect', webhook });
+  check(!!(await posted('now connected')) && one('SELECT count(*) FROM society_channels') === 1, 'Homer connects a channel, which says so');
+  for (let i = 0; i < 40 && mail() === mailed; i++) await sleep(50);
+  check(mail() === mailed + 1, 'and both other Households in the Society are told');
+  const theirs = await patty.get(ours);
+  check(saw(theirs, 'people outside the Society may see them') && !theirs.text.includes('t'.repeat(68)) && !(await homer.get(ours)).text.includes('t'.repeat(68)), 'their page says so too, and no page gives the webhook away');
+  check(saw(await patty.get('/at-homes'), '(posted to Discord)') && saw(await dave.get(ours), 'connected to a Discord channel'), 'so does the form where hours are set, and the invitation');
+  await patty.post('/at-homes', { action: 'day', day: day(3), starts: '14:00', ends: '16:00', mode: 'ask-first', society: so });
+  const set = await posted('will be at home');
+  const pattys = one('SELECT id FROM at_homes WHERE household_id = ?', bouviers);
+  check(/^\*\*[^*]+\*\* will be at home \w+day \d+ \w+, two until four\. Ask first\.\n<https:\/\/swavely\.lol\/calls\/a\/ah_/.test(set?.content ?? '') && set.allowed_mentions.parse.length === 0, 'hours set for the Society are posted, and mention nobody');
+  await patty.post(`/a/${pattys}`, { action: 'change', day: day(3), starts: '15:00', ends: '17:00', mode: 'ask-first', society: so });
+  check(!!(await posted('changed their hours'))?.content.includes('three until five'), 'so is a change');
+  await patty.post(`/a/${pattys}`, { action: 'change', day: day(3), starts: '16:00', ends: '18:00', mode: 'ask-first', society: '' });
+  const opened = await posted('after all');
+  await sleep(400);
+  check(opened?.content.includes('three until five') && !posts.length, 'opened to everyone at another hour, the channel hears only that the old hours are off');
+  await patty.post(`/a/${pattys}`, { action: 'call-off' });
+  await patty.post('/at-homes', { action: 'day', day: day(3), starts: '14:00', ends: '16:00', mode: 'drop-in' });
+  await sleep(400);
+  check(!posts.length, 'and nothing of hours open to everyone');
+  await patty.post('/at-homes', { action: 'habit', weekday: '6', starts: '10:00', ends: '11:00', mode: 'drop-in', society: so });
+  check(!!(await posted('most Saturdays')) && !posts.length, 'a habit is one message, not four');
+  await patty.post('/at-homes', { action: 'pause', until: day(40) });
+  check(((await posted('on these days'))?.content.match(/•/g) ?? []).length === 4, 'and so is a pause');
+  await patty.post('/at-homes', { action: 'receive-again' });
+  await patty.post('/at-homes', { action: 'end-habit', id: one('SELECT id FROM standing WHERE household_id = ?', bouviers) });
+  check(!!(await posted('any more')), 'and giving it up');
+  await patty.post('/at-homes', { action: 'now', hours: '1', mode: 'drop-in', society: so });
+  check(!!(await posted('at home right now')), 'at home now is posted now');
+  hookGone = true;
+  await patty.post(`/a/${one('SELECT id FROM at_homes WHERE household_id = ? AND society_id = ?', bouviers, so) ?? 'x'}`, { action: 'call-off' });
+  for (let i = 0; i < 40 && one('SELECT count(*) FROM society_channels'); i++) await sleep(50);
+  check(!one('SELECT count(*) FROM society_channels') && /notice society: \d+ pushed, [12] by email/.test(tool.log), 'a webhook deleted in Discord is let go of');
+  hookGone = false;
+  posts.length = 0;
+  await homer.post(ours, { action: 'connect', webhook });
+  await posted('now connected');
+  await homer.post(ours, { action: 'disconnect' });
+  await patty.post('/at-homes', { action: 'day', day: day(4), starts: '14:00', ends: '16:00', mode: 'drop-in', society: so });
+  await sleep(400);
+  check(!posts.length && !saw(await patty.get(ours), 'Discord channel'), 'disconnected, it hears nothing more');
+  check(!tool.log.includes('t'.repeat(68)), 'and the log never held the webhook');
+
   await patty.post('/', { action: 'call', at: only });
   await heard('homer', 'Patty Bouvier means to call');
   await homer.post(`/societies/${so}`, { action: 'leave' });

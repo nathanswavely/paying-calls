@@ -3,6 +3,7 @@ import {
   callsBy, callsOn, canSee, clean, createAtHome, dismissCall, getAtHome, leaveCard, makeCall, mayAttend, membersOf, nowWindow, ownAtHomes, societiesOf, takeOut,
   toFold, toMode, windowProblem, withdrawCall, type AtHome, type AtHomeInput, type Household, type Mode,
 } from './data';
+import { postCalledOff, postSet } from './channel';
 import { later, tellCall, tellCalledOff, tellCard, tellNow, tellWithdrawn } from './notices';
 import { halfHours } from './time';
 
@@ -74,6 +75,7 @@ export async function receiveNow(env: ToolEnv, who: Who, form: FormData): Promis
   const id = await createAtHome(env.DB, who.household.id, input, { told: true });
   const a = await getAtHome(env.DB, id);
   if (a) later(tellNow(env, a));
+  later(postSet(env, id));
   return { id };
 }
 
@@ -81,14 +83,16 @@ export async function receiveNow(env: ToolEnv, who: Who, form: FormData): Promis
 export async function part(env: ToolEnv, household: Household, personId: string): Promise<{ dissolved: boolean }> {
   const left = (await membersOf(env.DB, household.id)).filter((m) => m.acts && m.personId !== personId);
   const told: { atHome: AtHome; callers: string[] }[] = [];
+  const ending = left.length ? [] : await ownAtHomes(env.DB, household.id);
   if (!left.length) {
-    for (const a of await ownAtHomes(env.DB, household.id)) {
+    for (const a of ending) {
       const callers = (await callsOn(env.DB, a.id)).filter((c) => c.state !== 'not-today').map((c) => c.personId);
       if (callers.length) told.push({ atHome: a, callers });
     }
   }
   const r = await takeOut(env.DB, personId);
   if (r.dissolved && told.length) later(tellCalledOff(env, told));
+  if (r.dissolved) later(postCalledOff(env, ending));
   return r;
 }
 

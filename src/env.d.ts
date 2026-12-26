@@ -11,6 +11,8 @@ interface ToolEnv {
   VAPID_PRIVATE_KEY?: string;
   /** Tests only: one more origin a push subscription may name. Never set in production. */
   PUSH_TEST_ORIGIN?: string;
+  /** Tests only: where Discord is. Never set in production. */
+  DISCORD_TEST_ORIGIN?: string;
   /** Development only: milliseconds to add to every database call (the kit's dev-latency). */
   DEV_DB_LATENCY_MS?: string;
   /** Development only: where the Hub runs (http://localhost:4331). Production: same origin. */

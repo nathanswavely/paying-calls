@@ -21,7 +21,7 @@ export const KINDS: KindInfo[] = [
   { kind: 'calls', by: 'push', on: true, orEmail: true, label: 'Someone means to call on us', hint: 'Or asks to, or can no longer come.' },
   { kind: 'answers', by: 'push', on: true, orEmail: true, label: 'An answer to my Call', hint: 'Welcome, not today, or the At Home was called off.' },
   { kind: 'cards', by: 'push', on: true, orEmail: true, label: 'A Card on our Salver', hint: 'Or one of yours returned.' },
-  { kind: 'society', by: 'email', on: true, label: 'Societies', hint: 'An invitation to one, or a Household joining one you are in.' },
+  { kind: 'society', by: 'email', on: true, label: 'Societies', hint: 'An invitation to one, a Household joining one you are in, or one connecting to Discord.' },
   { kind: 'weekly', by: 'email', on: true, label: 'Who is at home this week', hint: 'Thursday mornings, if anyone is. Off by itself once you have notifications on a device.' },
 ];
 
@@ -142,6 +142,22 @@ export async function tellInvited(env: ToolEnv, s: Society, organizer: Household
 export async function tellJoined(env: ToolEnv, s: Society, joined: Household, others: string[]) {
   await tell(env, await actingMembers(env.DB, others), 'society', {
     title: `${joined.name} joined ${s.name}`, body: `They now see your At Homes and where to find you, and you see theirs.`, path: P(`/households/${joined.id}`), label: `See ${joined.name}`,
+  });
+}
+
+/** The channel may be read by people outside the Society, so every Household hears of it. */
+export async function tellConnected(env: ToolEnv, s: Society, organizer: Household) {
+  const { results } = await env.DB.prepare('SELECT household_id AS id FROM society_households WHERE society_id = ?1 AND accepted_at IS NOT NULL AND household_id <> ?2').bind(s.id, organizer.id).all<{ id: string }>();
+  await tell(env, await actingMembers(env.DB, results.map((r) => r.id)), 'society', {
+    title: `${s.name} now posts to Discord`,
+    body: `${organizer.name} connected a Discord channel. From now on, when you set hours for ${s.name} alone, your Household's name and the hours are posted there, where people outside ${s.name} may see them. Your address is never posted.`,
+    path: P(`/societies/${s.id}`), label: `See ${s.name}`,
+  });
+}
+export async function tellDisconnected(env: ToolEnv, societyId: string) {
+  const s = await env.DB.prepare('SELECT name, organizer_id FROM societies WHERE id = ?1').bind(societyId).first<{ name: string; organizer_id: string }>();
+  if (s) await tell(env, await actingMembers(env.DB, [s.organizer_id]), 'society', {
+    title: `${s.name} no longer posts to Discord`, body: 'The webhook was deleted in Discord. To start again, make a new one and connect it.', path: P(`/societies/${societyId}#discord`), label: `See ${s.name}`,
   });
 }
 

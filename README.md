@@ -19,6 +19,9 @@ signs people in and sends the email. Start with [CONTEXT.md](CONTEXT.md) for the
 - **Acquaintance** starts with a link. A friend leaves a first Card, you return it, and
   each Household sees the other's At Homes and where to find them.
 - **Societies** are groups that all receive one another; each Household accepts once.
+- **A Discord channel** can be connected to a Society by its organizer, with a webhook.
+  Hours kept to that Society are posted there, never an address
+  ([ADR-0004](docs/adr/0004-a-society-can-post-to-discord.md)).
 - **Notifications** go to phones that turn them on, and by email otherwise.
 - **An introduction**, four cards, the first time each person opens it.
 - **Nothing is kept.** An At Home and its Calls are forgotten a day after it ends
