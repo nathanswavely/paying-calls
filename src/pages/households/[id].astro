@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro';
 import FoldPicker from '../../components/FoldPicker.astro';
 import { getEnv, u } from '../../lib/env';
 import { card, me, namesOf } from '../../lib/acts';
-import { areAcquainted, canSee, endAcquaintance, getHousehold, membersOf, nowSeconds, openAtHomes, toFold } from '../../lib/data';
+import { alwaysAsks, areAcquainted, canSee, endAcquaintance, getHousehold, membersOf, nowSeconds, openAtHomes, setAlwaysAsks, toFold } from '../../lib/data';
 import { DAY, capital, dayWords, local, whenWords } from '../../lib/time';
 
 /** A Household one can see: where they are, when they receive, and a Card to leave. */
@@ -23,6 +23,10 @@ if (them && Astro.request.method === 'POST') {
     await endAcquaintance(db, household.id, them.id);
     return Astro.redirect(u('/acquaintance?done=parted'), 303);
   }
+  if (form.get('action') === 'asks-first') {
+    await setAlwaysAsks(db, household.id, them.id, form.get('on') === '1');
+    return Astro.redirect(u(`/households/${them.id}#asks-first`), 303);
+  }
   error = await card(env, who, them, form);
   if (!error) return Astro.redirect(u(`/households/${them.id}?done=card`), 303);
 }
@@ -34,6 +38,7 @@ const members = them ? await membersOf(db, them.id) : [];
 const name = await namesOf(env, members.map((m) => m.personId));
 const names = members.map((m) => name(m.personId)).join(', ');
 const acquainted = them ? await areAcquainted(db, household.id, them.id) : false;
+const asks = them ? await alwaysAsks(db, household.id, them.id) : false;
 const done = Astro.url.searchParams.get('done');
 ---
 
@@ -67,6 +72,13 @@ const done = Astro.url.searchParams.get('done');
         <FoldPicker name={viewer.name} household={household.name} picked={toFold(Astro.url.searchParams.get('fold'))} />
         <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">Leave it</button></div>
       </form>
+    </section>
+
+    <section id="asks-first">
+      <h2 class="section">Always asks first</h2>
+      <p>{asks ? 'On. They have to ask before coming, even when others may drop in. If nobody answers, take it as a no.' : 'Off. They may drop in whenever your hours say so. Turn this on and they would have to ask first, every time.'}</p>
+      <p class="small lt-muted">They see "Ask first" on your hours, and nothing says it is only for them. A Call they have already announced still stands.</p>
+      <form method="post"><input type="hidden" name="action" value="asks-first" /><input type="hidden" name="on" value={asks ? '0' : '1'} /><button class="lt-btn" type="submit">{asks ? 'Turn off' : 'Turn on'}</button></form>
     </section>
 
     {acquainted && (

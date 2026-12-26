@@ -5,13 +5,13 @@ import { getEnv, u } from './lib/env';
 
 /**
  * Who is this: the Hub says (swavely-lol ADR-0001), through the kit's guard. Then, which
- * Household are they of. The two links a Household hands out (`/c/…` to leave a first
- * Card, `/h/…` to join it) open signed out, showing only a name, since someone holding
+ * Household are they of. The links handed out (`/c/…` to leave a Household a first Card,
+ * `/h/…` to join it, `/s/…` into a Society) open signed out, showing only names, since someone holding
  * one may make themselves a Person (swavely-lol ADR-0005). Everything else needs a
  * Person, and everything but founding a Household needs a Household.
  */
 const under = (pathname: string, path: string) => pathname === u(path) || pathname.startsWith(u(path) + '/');
-const LINKS = ['/c', '/h'];
+const LINKS = ['/c', '/h', '/s'];
 const PLAIN = ['/healthz', '/sw.js', '/manifest.webmanifest'];
 const isFile = (pathname: string) => PLAIN.includes(pathname.slice(u('/').length - 1)) || /\/_astro\/|\.(png|txt)$/.test(pathname);
 

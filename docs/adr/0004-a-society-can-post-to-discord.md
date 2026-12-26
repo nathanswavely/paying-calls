@@ -13,7 +13,7 @@ that Society. It is off until connected, and either way nothing comes back from 
 - **Only At Homes kept to that Society.** One open to every friend is never posted, even
   if it used to be the Society's.
 - **Never an address, a caller, or how long someone is away.** A post has the Household's
-  name, the hours, drop-in or ask-first, and a link that opens only for those who may see it.
+  name, the hours, and a link that opens only for those who may see it.
 - **Everyone in it is told.** The channel may hold people outside the Society, so the other
   Households are emailed when it is connected, and the Society's page, its invitation and
   the form where hours are set all say so.

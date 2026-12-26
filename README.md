@@ -19,6 +19,11 @@ signs people in and sends the email. Start with [CONTEXT.md](CONTEXT.md) for the
 - **Acquaintance** starts with a link. A friend leaves a first Card, you return it, and
   each Household sees the other's At Homes and where to find them.
 - **Societies** are groups that all receive one another; each Household accepts once.
+  The organizer asks friends by name, or makes a link: for one friend, for a group chat, or
+  one that only lets people ask. Links last seven days
+  ([ADR-0005](docs/adr/0005-a-society-can-be-joined-by-link.md)).
+- **Always asks first** can be set for any one Household, quietly
+  ([ADR-0006](docs/adr/0006-one-household-can-always-ask-first.md)).
 - **A Discord channel** can be connected to a Society by its organizer, with a webhook.
   Hours kept to that Society are posted there, never an address
   ([ADR-0004](docs/adr/0004-a-society-can-post-to-discord.md)).

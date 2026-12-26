@@ -149,6 +149,8 @@ export async function purgePerson(db: D1Database, personId: string) {
 function handOver(db: D1Database, householdId: string, societyId: string | null = null): D1PreparedStatement[] {
   const next = `(SELECT o.household_id FROM society_households o WHERE o.society_id = societies.id AND o.household_id <> ?1 AND o.accepted_at IS NOT NULL ORDER BY o.accepted_at, o.rowid LIMIT 1)`;
   return [
+    // Links the old organizer handed out are not the new one's to answer for.
+    db.prepare('DELETE FROM society_links WHERE society_id IN (SELECT id FROM societies WHERE organizer_id = ?1 AND (?2 IS NULL OR id = ?2))').bind(householdId, societyId),
     db.prepare(`UPDATE societies SET organizer_id = ${next} WHERE organizer_id = ?1 AND (?2 IS NULL OR id = ?2) AND ${next} IS NOT NULL`).bind(householdId, societyId),
     db.prepare('DELETE FROM societies WHERE organizer_id = ?1 AND (?2 IS NULL OR id = ?2)').bind(householdId, societyId),
   ];
@@ -184,13 +186,14 @@ export async function endAcquaintance(db: D1Database, a: string, b: string) {
 
 // --------------------------------------------------------------------------- At Homes
 
-const AT_HOME = `SELECT t.*, h.name AS household_name, so.name AS society_name FROM at_homes t
+/** As the Household in `viewer` sees it: a Drop-in is an Ask-first to one that always asks first. */
+const atHomeSql = (viewer: string) => `SELECT t.*, EXISTS (SELECT 1 FROM asks_first f WHERE f.household_id = t.household_id AND f.other_id = ${viewer}) AS asks, h.name AS household_name, so.name AS society_name FROM at_homes t
   JOIN households h ON h.id = t.household_id LEFT JOIN societies so ON so.id = t.society_id`;
 type Row = Record<string, unknown>;
 const toAtHome = (r: Row): AtHome => ({
   id: r.id as string, householdId: r.household_id as string, householdName: r.household_name as string,
   day: r.day as string, starts: r.starts as string, ends: r.ends as string, startsAt: r.starts_at as number, endsAt: r.ends_at as number,
-  mode: r.mode as Mode, societyId: r.society_id as string | null, societyName: r.society_name as string | null,
+  mode: r.asks ? 'ask-first' : r.mode as Mode, societyId: r.society_id as string | null, societyName: r.society_name as string | null,
   standingId: r.standing_id as string | null, calledOff: r.called_off_at !== null,
 });
 
@@ -218,18 +221,19 @@ export function nowWindow(hours: number, mode: Mode, societyId: string | null, t
   return { day, starts: clock, ends: endOfNow(clock, hours), mode, societyId };
 }
 
-export async function getAtHome(db: D1Database, id: string): Promise<AtHome | null> {
-  const r = await db.prepare(`${AT_HOME} WHERE t.id = ?1`).bind(id).first<Row>();
+/** As its own Household set it, or, given `viewerId`, as that Household is to see it. */
+export async function getAtHome(db: D1Database, id: string, viewerId: string | null = null): Promise<AtHome | null> {
+  const r = await db.prepare(`${atHomeSql('?2')} WHERE t.id = ?1`).bind(id, viewerId).first<Row>();
   return r ? toAtHome(r) : null;
 }
 /** This Household's own, still to end and not called off. */
 export async function ownAtHomes(db: D1Database, householdId: string, t = nowSeconds()): Promise<AtHome[]> {
-  const { results } = await db.prepare(`${AT_HOME} WHERE t.household_id = ?1 AND t.ends_at > ?2 AND t.called_off_at IS NULL ORDER BY t.starts_at`).bind(householdId, t).all<Row>();
+  const { results } = await db.prepare(`${atHomeSql('NULL')} WHERE t.household_id = ?1 AND t.ends_at > ?2 AND t.called_off_at IS NULL ORDER BY t.starts_at`).bind(householdId, t).all<Row>();
   return results.map(toAtHome);
 }
 /** Everyone else's that this Household may see, beginning before `until`; one Household's if `of` is given. */
 export async function openAtHomes(db: D1Database, householdId: string, until: number, of: string | null = null, t = nowSeconds()): Promise<AtHome[]> {
-  const { results } = await db.prepare(`${AT_HOME} WHERE ${OPEN_TO} AND t.ends_at > ?2 AND t.starts_at < ?3 AND t.called_off_at IS NULL AND (?4 IS NULL OR t.household_id = ?4) ORDER BY t.starts_at, h.name COLLATE NOCASE`)
+  const { results } = await db.prepare(`${atHomeSql('?1')} WHERE ${OPEN_TO} AND t.ends_at > ?2 AND t.starts_at < ?3 AND t.called_off_at IS NULL AND (?4 IS NULL OR t.household_id = ?4) ORDER BY t.starts_at, h.name COLLATE NOCASE`)
     .bind(householdId, t, until, of).all<Row>();
   return results.map(toAtHome);
 }
@@ -346,7 +350,7 @@ export async function callsOnUs(db: D1Database, householdId: string, t = nowSeco
 }
 /** A Person's own Calls, with the At Home each is on. */
 export async function callsBy(db: D1Database, personId: string): Promise<{ call: Call; atHome: AtHome }[]> {
-  const { results } = await db.prepare(`SELECT c.id AS call_id, c.about AS call_about, c.state AS call_state, x.* FROM calls c JOIN (${AT_HOME}) x ON x.id = c.at_home_id
+  const { results } = await db.prepare(`SELECT c.id AS call_id, c.about AS call_about, c.state AS call_state, x.* FROM calls c JOIN (${atHomeSql('(SELECT household_id FROM members WHERE person_id = ?1)')}) x ON x.id = c.at_home_id
     WHERE c.person_id = ?1 AND c.dismissed = 0 ORDER BY x.starts_at`).bind(personId).all<Row>();
   return results.map((r) => ({ call: { id: r.call_id as string, atHomeId: r.id as string, personId, about: r.call_about as string | null, state: r.call_state as CallState }, atHome: toAtHome(r) }));
 }
@@ -357,11 +361,11 @@ export function cameToNothing(call: Call, atHome: AtHome, t = nowSeconds()): 'ca
   if (atHome.endsAt > t) return null;
   return call.state === 'asked' ? 'unanswered' : 'over';
 }
-/** Announce, or ask. False if they already have, or the At Home is over or called off. */
+/** Announce, or ask, by `a` as the Caller's Household sees it. False if they already have, or the At Home is over or called off. */
 export async function makeCall(db: D1Database, a: AtHome, personId: string, about: string | null): Promise<boolean> {
   return changed(await db.prepare(`INSERT OR IGNORE INTO calls (id, at_home_id, person_id, about, state, made_at)
-    SELECT ?1, t.id, ?3, ?4, CASE t.mode WHEN 'ask-first' THEN 'asked' ELSE 'announced' END, ?5 FROM at_homes t WHERE t.id = ?2 AND t.called_off_at IS NULL AND t.ends_at > ?5`)
-    .bind(newId('ca_'), a.id, personId, about, nowSeconds()).run());
+    SELECT ?1, t.id, ?3, ?4, ?6, ?5 FROM at_homes t WHERE t.id = ?2 AND t.called_off_at IS NULL AND t.ends_at > ?5`)
+    .bind(newId('ca_'), a.id, personId, about, nowSeconds(), a.mode === 'ask-first' ? 'asked' : 'announced').run());
 }
 export async function withdrawCall(db: D1Database, atHomeId: string, personId: string): Promise<boolean> {
   return changed(await db.prepare(`DELETE FROM calls WHERE at_home_id = ?1 AND person_id = ?2 AND state <> 'not-today'
@@ -494,6 +498,8 @@ export async function forget(db: D1Database, t = nowSeconds()): Promise<number> 
     db.prepare('DELETE FROM at_homes WHERE ends_at <= ?1').bind(t - KEEP_AFTER),
     db.prepare('DELETE FROM cards WHERE left_at <= ?1').bind(t - CARD_LIFE),
     db.prepare('UPDATE households SET away_until = NULL WHERE away_until <= ?1').bind(local(t).day),
+    db.prepare('DELETE FROM society_links WHERE expires_at <= ?1').bind(t),
+    db.prepare('DELETE FROM society_asks WHERE asked_at <= ?1').bind(t - CARD_LIFE),
   ]);
   return (r[0].meta.changes ?? 0) + (r[1].meta.changes ?? 0);
 }
@@ -503,3 +509,77 @@ export async function claimBeginning(db: D1Database, t = nowSeconds()): Promise<
   return (await Promise.all(results.map((r) => getAtHome(db, r.id)))).filter((a): a is AtHome => !!a);
 }
 
+// ------------------------------------------------------- links into a Society (ADR-0005)
+
+export type LinkKind = 'one' | 'group' | 'ask';
+export interface SocietyLink { token: string; kind: LinkKind; asksFirst: boolean; expiresAt: number }
+const LINK_LIFE = 7 * 86400;
+const toLink = (r: Row): SocietyLink => ({ token: r.token as string, kind: r.kind as LinkKind, asksFirst: !!r.asks_first, expiresAt: r.expires_at as number });
+
+export async function linksOf(db: D1Database, societyId: string, t = nowSeconds()): Promise<SocietyLink[]> {
+  const { results } = await db.prepare('SELECT * FROM society_links WHERE society_id = ?1 AND expires_at > ?2 ORDER BY made_at DESC, rowid DESC').bind(societyId, t).all<Row>();
+  return results.map(toLink);
+}
+export async function makeLink(db: D1Database, societyId: string, kind: LinkKind, asksFirst: boolean, t = nowSeconds()) {
+  await db.prepare('INSERT INTO society_links (token, society_id, kind, asks_first, made_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+    .bind(randomToken(), societyId, kind, kind === 'one' && asksFirst ? 1 : 0, t, t + LINK_LIFE).run();
+}
+export async function endLink(db: D1Database, societyId: string, token: string) {
+  await db.prepare('DELETE FROM society_links WHERE society_id = ?1 AND token = ?2').bind(societyId, token).run();
+}
+/** When someone is taken out: a link they may still have in a chat would let them straight back. */
+export async function endGroupLinks(db: D1Database, societyId: string) {
+  await db.prepare("DELETE FROM society_links WHERE society_id = ?1 AND kind = 'group'").bind(societyId).run();
+}
+export async function societyByLink(db: D1Database, token: string, t = nowSeconds()): Promise<{ society: Society; kind: LinkKind } | null> {
+  const r = await db.prepare(`SELECT s.*, ${ON_DISCORD}, l.kind FROM society_links l JOIN societies s ON s.id = l.society_id WHERE l.token = ?1 AND l.expires_at > ?2`).bind(token, t).first<Row>();
+  return r ? { society: toSociety(r), kind: r.kind as LinkKind } : null;
+}
+/** Straight in, by a link that allows it. All in one transaction, so a link for one admits one. */
+export async function joinByLink(db: D1Database, token: string, householdId: string, t = nowSeconds()): Promise<boolean> {
+  const live = "l.token = ?1 AND l.expires_at > ?3 AND l.kind IN ('one', 'group')";
+  const [, joined] = await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO asks_first (household_id, other_id) SELECT s.organizer_id, ?2 FROM society_links l JOIN societies s ON s.id = l.society_id WHERE ${live} AND l.asks_first = 1 AND s.organizer_id <> ?2`).bind(token, householdId, t),
+    db.prepare(`INSERT INTO society_households (society_id, household_id, invited_at, accepted_at) SELECT l.society_id, ?2, ?3, ?3 FROM society_links l WHERE ${live}
+      ON CONFLICT (society_id, household_id) DO UPDATE SET accepted_at = ?3 WHERE accepted_at IS NULL`).bind(token, householdId, t),
+    db.prepare("DELETE FROM society_links WHERE token = ?1 AND kind = 'one'").bind(token),
+  ]);
+  return changed(joined);
+}
+/** True if this is a new ask, for the organizer to be told of. */
+export async function askToJoin(db: D1Database, societyId: string, householdId: string): Promise<boolean> {
+  return changed(await db.prepare('INSERT OR IGNORE INTO society_asks (society_id, household_id, asked_at) VALUES (?1, ?2, ?3)').bind(societyId, householdId, nowSeconds()).run());
+}
+export async function hasAsked(db: D1Database, societyId: string, householdId: string): Promise<boolean> {
+  return !!(await db.prepare('SELECT 1 FROM society_asks WHERE society_id = ?1 AND household_id = ?2').bind(societyId, householdId).first());
+}
+/** Those waiting on the organizer. */
+export async function asksOf(db: D1Database, societyId: string): Promise<{ id: string; name: string }[]> {
+  const { results } = await db.prepare(`SELECT h.id, h.name FROM society_asks a JOIN households h ON h.id = a.household_id WHERE a.society_id = ?1 AND a.declined = 0
+    AND NOT EXISTS (SELECT 1 FROM society_households m WHERE m.society_id = ?1 AND m.household_id = a.household_id AND m.accepted_at IS NOT NULL) ORDER BY a.asked_at`).bind(societyId).all<{ id: string; name: string }>();
+  return results;
+}
+export async function letIn(db: D1Database, societyId: string, householdId: string, t = nowSeconds()): Promise<boolean> {
+  const [joined] = await db.batch([
+    db.prepare(`INSERT INTO society_households (society_id, household_id, invited_at, accepted_at) SELECT society_id, household_id, ?3, ?3 FROM society_asks WHERE society_id = ?1 AND household_id = ?2 AND declined = 0
+      ON CONFLICT (society_id, household_id) DO UPDATE SET accepted_at = ?3 WHERE accepted_at IS NULL`).bind(societyId, householdId, t),
+    db.prepare('DELETE FROM society_asks WHERE society_id = ?1 AND household_id = ?2 AND declined = 0').bind(societyId, householdId),
+  ]);
+  return changed(joined);
+}
+export async function turnDown(db: D1Database, societyId: string, householdId: string) {
+  await db.prepare('UPDATE society_asks SET declined = 1 WHERE society_id = ?1 AND household_id = ?2').bind(societyId, householdId).run();
+}
+
+// --------------------------------------------------------- always asks first (ADR-0006)
+
+export async function alwaysAsks(db: D1Database, householdId: string, otherId: string): Promise<boolean> {
+  return !!(await db.prepare('SELECT 1 FROM asks_first WHERE household_id = ?1 AND other_id = ?2').bind(householdId, otherId).first());
+}
+export async function setAlwaysAsks(db: D1Database, householdId: string, otherId: string, on: boolean) {
+  await db.prepare(on ? 'INSERT OR IGNORE INTO asks_first (household_id, other_id) VALUES (?1, ?2)' : 'DELETE FROM asks_first WHERE household_id = ?1 AND other_id = ?2').bind(householdId, otherId).run();
+}
+export async function whoAlwaysAsks(db: D1Database, householdId: string): Promise<Set<string>> {
+  const { results } = await db.prepare('SELECT other_id FROM asks_first WHERE household_id = ?1').bind(householdId).all<{ other_id: string }>();
+  return new Set(results.map((r) => r.other_id));
+}

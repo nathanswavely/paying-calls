@@ -376,6 +376,84 @@ async function main() {
   await dave.post('/at-homes', { action: 'day', day: day(6), starts: '14:00', ends: '16:00', mode: 'drop-in', society: so });
   check(one('SELECT count(*) FROM at_homes WHERE household_id = ?', hales) === 0, 'and nobody outside can address one to it');
 
+
+  // ------------------------------------------------- its links ----
+  {
+    const ours = `/societies/${so}`;
+    const linkTo = async (kind, more = {}) => { await homer.post(ours, { action: 'link', kind, ...more }); return `/s/${one('SELECT token FROM society_links WHERE society_id = ? ORDER BY rowid DESC LIMIT 1', so)}`; };
+    const inIt = (h) => !!one('SELECT count(*) FROM society_households WHERE society_id = ? AND household_id = ? AND accepted_at IS NOT NULL', so, h);
+    const abes = homeOf('p_abe');
+    await patty.post(ours, { action: 'link', kind: 'group' });
+    check(!one('SELECT count(*) FROM society_links'), 'only the organizer makes a link');
+    const single = await linkTo('one', { asks: 'on' });
+    const closed = await stranger.get(single);
+    check(closed.ok && saw(closed, 'Springfield society') && !saw(closed, 'Bouvier') && !saw(closed, 'Evergreen') && closed.headers['x-robots-tag']?.includes('noindex'), 'signed out, a link shows the Society, and nobody in it');
+    const newcomer = await stranger.post(single, { action: 'join', name: 'Ned Hill', email: 'ned@example.com' });
+    check(newcomer.status === 303 && newcomer.location.includes('/login?') && newcomer.location.includes(encodeURIComponent(single)), 'someone new Joins from it, and comes back to it');
+    const opened = await abe.get(single);
+    check(saw(opened, 'where to find you') && !saw(opened, 'ask us first') && !inIt(abes), 'opening it joins nothing, says what joining means, and keeps quiet about asking first');
+    await abe.post(single, { action: 'enter' });
+    check(inIt(abes) && (await abe.get(`/households/${simpsons}`)).ok, 'Abe is straight in');
+    check((await dave.get(single)).status === 404 && !inIt(hales), 'and the link is spent');
+
+    // Always asks first, set by the link
+    await homer.post('/at-homes', { action: 'day', day: day(7), starts: '14:00', ends: '16:00', mode: 'drop-in', society: so });
+    const at = one('SELECT id FROM at_homes WHERE day = ? AND society_id = ?', day(7), so);
+    check(saw(await patty.get(`/a/${at}`), 'Anyone may drop in') && saw(await abe.get(`/a/${at}`), 'Please ask first'), 'Patty may drop in where Abe must ask');
+    check(!saw(await abe.get(`/households/${simpsons}`), 'Drop in.') && !saw(await abe.get('/'), 'Drop in.'), 'and he reads Drop in nowhere');
+    check(saw(await homer.get(`/a/${at}`), 'Anyone may drop in'), 'Homer sees it as he set it');
+    await abe.post(`/a/${at}`, { action: 'call' });
+    check(!!(await heard('homer', 'asks to call')) && one('SELECT state FROM calls WHERE at_home_id = ?', at) === 'asked' && saw(await homer.get(`/a/${at}`), 'Welcome'), "Abe's Call is a request, for Homer to answer");
+    await homer.post(`/households/${abes}`, { action: 'asks-first', on: '0' });
+    check(saw(await abe.get(`/a/${at}`), 'Anyone may drop in') && one('SELECT state FROM calls WHERE at_home_id = ?', at) === 'asked', 'turned off, he may drop in, and what he asked still stands');
+    await homer.post(`/households/${abes}`, { action: 'asks-first', on: '1' });
+    check(saw(await abe.get(`/a/${at}`), 'Please ask first'), 'and on again from his page');
+    await homer.post(`/a/${at}`, { action: 'call-off' });
+    await abe.json('/push', device('abe'));
+    await patty.json('/push', device('patty'));
+    const now = /\/a\/(ah_[\w-]+)/.exec((await homer.post('/at-homes', { action: 'now', hours: '1', mode: 'drop-in', society: so })).location)[1];
+    check((await heard('abe', 'at home'))?.body.includes('Ask first.') && (await heard('patty', 'at home'))?.body.includes('Drop in.'), 'and each is notified in the words meant for them');
+    await homer.post(`/a/${now}`, { action: 'call-off' });
+
+    // For a group chat
+    await homer.post(ours, { action: 'take-out', household: hales });
+    const group = await linkTo('group');
+    await dave.post(group, { action: 'enter' });
+    check(inIt(hales) && (await stranger.get(group)).ok, 'a group link admits, and goes on working');
+    await homer.post(ours, { action: 'take-out', household: hales });
+    check(!inIt(hales) && (await dave.get(group)).status === 404, 'until someone is taken out, so it cannot let them back');
+    const old = await linkTo('group');
+    await turn('UPDATE society_links SET expires_at = unixepoch() - 1');
+    await dave.post(old, { action: 'enter' });
+    check((await dave.get(old)).status === 404 && !inIt(hales), 'a link past its seven days admits nobody');
+
+    // Ask me first
+    const asking = await linkTo('ask');
+    check(one('SELECT expires_at - made_at FROM society_links ORDER BY rowid DESC LIMIT 1') === 7 * 86400, 'a link lasts seven days');
+    await dave.post(asking, { action: 'enter' });
+    check(!inIt(hales) && saw(await dave.get(asking), "You've asked to join") && (await dave.get(ours)).status === 404, 'Dave can only ask, and sees nothing yet');
+    await patty.post(ours, { action: 'let-in', household: hales });
+    await dave.post(ours, { action: 'accept' });
+    check(!inIt(hales), 'neither he nor another member can let him in');
+    check(saw(await homer.get(ours), 'Dave Hale'), 'Homer sees who is asking');
+    await homer.post(ours, { action: 'turn-down', household: hales });
+    await dave.post(asking, { action: 'enter' });
+    check(!saw(await homer.get(ours), 'Asking to join') && saw(await dave.get(asking), "You've asked to join"), 'turned down, he is not told, and asking again troubles nobody');
+    await turn('DELETE FROM society_asks');
+    await dave.post(asking, { action: 'enter' });
+    await homer.post(ours, { action: 'let-in', household: hales });
+    check(inIt(hales), 'let in, he is in');
+    await homer.post(ours, { action: 'end-link', token: asking.slice(3) });
+    check((await stranger.get(asking)).status === 404, 'and a link can be turned off');
+
+    // As it was, for what follows.
+    await homer.post(ours, { action: 'take-out', household: hales });
+    await homer.post(ours, { action: 'take-out', household: abes });
+    await homer.post(ours, { action: 'invite', household: hales });
+    await linkTo('group');
+    pushed.length = 0;
+  }
+
   // ------------------------------------------------- its Discord channel ----
   const ours = `/societies/${so}`;
   const webhook = `https://discord.com${HOOK}`;
@@ -395,7 +473,7 @@ async function main() {
   await patty.post('/at-homes', { action: 'day', day: day(3), starts: '14:00', ends: '16:00', mode: 'ask-first', society: so });
   const set = await posted('will be at home');
   const pattys = one('SELECT id FROM at_homes WHERE household_id = ?', bouviers);
-  check(/^\*\*[^*]+\*\* will be at home \w+day \d+ \w+, two until four\. Ask first\.\n<https:\/\/swavely\.lol\/calls\/a\/ah_/.test(set?.content ?? '') && set.allowed_mentions.parse.length === 0, 'hours set for the Society are posted, and mention nobody');
+  check(/^\*\*[^*]+\*\* will be at home \w+day \d+ \w+, two until four\.\n<https:\/\/swavely\.lol\/calls\/a\/ah_/.test(set?.content ?? '') && set.allowed_mentions.parse.length === 0, 'hours set for the Society are posted, and mention nobody');
   await patty.post(`/a/${pattys}`, { action: 'change', day: day(3), starts: '15:00', ends: '17:00', mode: 'ask-first', society: so });
   check(!!(await posted('changed their hours'))?.content.includes('three until five'), 'so is a change');
   await patty.post(`/a/${pattys}`, { action: 'change', day: day(3), starts: '16:00', ends: '18:00', mode: 'ask-first', society: '' });
@@ -434,7 +512,7 @@ async function main() {
   await homer.post(`/societies/${so}`, { action: 'leave' });
   check(!!(await heard('patty', 'not at home after all')) && one('SELECT count(*) FROM at_homes WHERE society_id = ?', so) >= 0 && !(await patty.get(`/households/${simpsons}`)).ok, 'Homer leaves: his At Home for it is called off, and they stop seeing one another');
   check((await dave.get(`/a/${only}`)).status === 404, 'never widened to everyone');
-  check(one('SELECT organizer_id FROM societies WHERE id = ?', so) === bouviers, 'the longest-standing Household takes the Society on');
+  check(one('SELECT organizer_id FROM societies WHERE id = ?', so) === bouviers && !one('SELECT count(*) FROM society_links'), 'the longest-standing Household takes the Society on, and the old links end');
 
   // ----------------------------------------------------- the clock turns ----
   await homer.post('/at-homes', { action: 'day', day: day(1), starts: '14:00', ends: '16:00', mode: 'drop-in' });

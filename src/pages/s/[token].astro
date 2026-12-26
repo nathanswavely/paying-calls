@@ -1,0 +1,77 @@
+---
+import Base from '../../layouts/Base.astro';
+import Join from '../../components/Join.astro';
+import { getEnv, u } from '../../lib/env';
+import { askToJoin, getHousehold, getSociety, hasAsked, joinByLink, societyByLink } from '../../lib/data';
+import { join } from '../../lib/join';
+import { later, tellAsked, tellJoined } from '../../lib/notices';
+
+/**
+ * A link into a Society (docs/adr/0005). It shows the Society's name, its organizer's and
+ * what joining means, and nothing of who else is in it. Opening it does nothing by itself,
+ * since chat apps open links to preview them.
+ */
+const env = getEnv();
+const db = env.DB;
+const { viewer, household } = Astro.locals;
+const token = Astro.params.token ?? '';
+const here = u(`/s/${token}`);
+const link = await societyByLink(db, token);
+const organizer = link ? await getHousehold(db, link.society.organizerId) : null;
+if (!link || !organizer) Astro.response.status = 404;
+let error: string | undefined;
+
+if (link && organizer) {
+  const s = link.society;
+  const ask = link.kind === 'ask';
+  if (viewer && !household) return Astro.redirect(u(`/found?next=${encodeURIComponent(here)}`), 302);
+  const theirs = household ? await getSociety(db, s.id, household.id) : null;
+  // In already, or invited by name, which wants no asking.
+  if (theirs?.accepted || (theirs && ask)) return Astro.redirect(u(`/societies/${s.id}`), 302);
+  if (Astro.request.method === 'POST') {
+    const form = await Astro.request.formData();
+    if (!viewer && form.get('action') === 'join') {
+      const r = await join(env, organizer, here, form);
+      if ('to' in r) return Astro.redirect(r.to, 303);
+      error = r.error;
+    } else if (household && form.get('action') === 'enter') {
+      if (ask) {
+        if (await askToJoin(db, s.id, household.id)) later(tellAsked(env, s, household));
+        return Astro.redirect(here, 303);
+      }
+      if (await joinByLink(db, token, household.id)) {
+        const now = await getSociety(db, s.id, household.id);
+        later(tellJoined(env, s, household, (now?.households ?? []).filter((h) => h.accepted && h.id !== household.id).map((h) => h.id)));
+        return Astro.redirect(u(`/societies/${s.id}?done=joined`), 303);
+      }
+      error = `That link has just been used. Ask ${organizer.name} for a new one.`;
+    }
+  }
+}
+const asked = !!link && !!household && (await hasAsked(db, link.society.id, household.id));
+---
+
+{!link || !organizer ? (
+  <Base title="Not found"><h1 class="page">This link doesn't work any more</h1><p>It may have expired, been used or been turned off. Ask whoever sent it for a new one.</p></Base>
+) : (
+  <Base title={link.society.name}>
+    <h1 class="page">{link.society.name}</h1>
+    {!viewer ? (
+      <Join next={here} error={error} lead={`${organizer.name} ${link.kind === 'ask' ? 'sent you a link to' : 'invited you to'} ${link.society.name}, a group of friends on Paying Calls. Everyone in it sees when the others are at home for a short visit, and where to find them.`} />
+    ) : (
+      <>
+        {error && <div class="lt-callout lt-tone-error" data-notice="error">{error}</div>}
+        {asked ? (
+          <p data-notice="success">You've asked to join. You'll hear from us when {organizer.name} lets you in. <a href={u('/')}>Go on to your week</a>.</p>
+        ) : (
+          <>
+            <p class="page-lead">Organized by {organizer.name}.</p>
+            <p>Every Household in it will see your At Homes and where to find you, and you will see theirs. That includes Households that join later, whom you may not know. You can leave whenever you like.</p>
+            {link.society.onDiscord && <p>This Society is connected to a Discord channel. When you set hours for it alone, your Household's name and the hours are posted there. Your address never is.</p>}
+            <form method="post"><input type="hidden" name="action" value="enter" /><button class="lt-btn lt-btn-primary" type="submit">{link.kind === 'ask' ? `Ask to join for ${household!.name}` : `Join for ${household!.name}`}</button></form>
+          </>
+        )}
+      </>
+    )}
+  </Base>
+)}

@@ -22,7 +22,7 @@ export async function namesOf(env: ToolEnv, ids: (string | null | undefined)[]):
 
 /** Announce a Call, or ask to. Returns an error for the page, or null. */
 export async function call(env: ToolEnv, who: Who, form: FormData): Promise<string | null> {
-  const a = await getAtHome(env.DB, String(form.get('at') ?? ''));
+  const a = await getAtHome(env.DB, String(form.get('at') ?? ''), who.household.id);
   if (!a || !(await mayAttend(env.DB, who.household.id, a.id))) return 'They are not at home then.';
   const about = String(form.get('about') ?? '');
   const time = halfHours(a.starts, a.ends).includes(about) ? about : null;
@@ -31,7 +31,7 @@ export async function call(env: ToolEnv, who: Who, form: FormData): Promise<stri
   return null;
 }
 export async function withdraw(env: ToolEnv, who: Who, form: FormData) {
-  const a = await getAtHome(env.DB, String(form.get('at') ?? ''));
+  const a = await getAtHome(env.DB, String(form.get('at') ?? ''), who.household.id);
   if (a && (await withdrawCall(env.DB, a.id, who.viewer.id))) later(tellWithdrawn(env, a, who.viewer));
 }
 export async function dismiss(env: ToolEnv, who: Who, form: FormData) {

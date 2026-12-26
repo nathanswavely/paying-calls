@@ -1,10 +1,12 @@
 ---
 import Base from '../../layouts/Base.astro';
+import CopyLink from '../../components/CopyLink.astro';
 import { getEnv, u } from '../../lib/env';
-import { me } from '../../lib/acts';
-import { acceptSociety, clean, getSociety, invite, leaveSociety, mayInvite, ownAtHomes, renameSociety } from '../../lib/data';
+import { me, namesOf } from '../../lib/acts';
+import { acceptSociety, asksOf, clean, endGroupLinks, endLink, getSociety, invite, leaveSociety, letIn, linksOf, makeLink, mayInvite, membersOf, ownAtHomes, renameSociety, turnDown, type LinkKind } from '../../lib/data';
 import { connect, disconnect, postCalledOff } from '../../lib/channel';
-import { later, tellCalledOff, tellInvited, tellJoined } from '../../lib/notices';
+import { later, tellCalledOff, tellInvited, tellJoined, tellLetIn } from '../../lib/notices';
+import { dayWords, local } from '../../lib/time';
 
 /** A Society: who is in it, an invitation to accept, and, for its organizer, whom to bring in. */
 const env = getEnv();
@@ -16,6 +18,11 @@ const s = await getSociety(db, id, household.id);
 if (!s) Astro.response.status = 404;
 const organizes = s?.society.organizerId === household.id;
 let error: string | null = null;
+const KINDS: { kind: LinkKind; label: string; hint: string }[] = [
+  { kind: 'one', label: 'For one friend', hint: 'Straight in. It stops working once their Household has joined.' },
+  { kind: 'group', label: 'For a group chat', hint: 'Anyone who has it is straight in, and sees where everyone lives.' },
+  { kind: 'ask', label: 'Ask me first', hint: 'Anyone who has it can ask. You let each Household in.' },
+];
 /** Out of the Society, by leaving or by being taken out; its channel hears which hours went. */
 async function goes(householdId: string) {
   const kept = (await ownAtHomes(db, householdId)).filter((a) => a.societyId === id);
@@ -40,13 +47,33 @@ if (s && Astro.request.method === 'POST') {
     done = 'invited';
   } else if (organizes && action === 'take-out') {
     const other = String(form.get('household') ?? '');
-    if (other !== household.id && s.households.some((h) => h.id === other)) await goes(other);
+    if (other !== household.id && s.households.some((h) => h.id === other)) { await goes(other); await endGroupLinks(db, id); }
     done = 'out';
   } else if (organizes && action === 'rename') {
     const name = clean(form.get('name'), 60);
     if (!name) error = 'Give the Society a name.';
     else await renameSociety(db, id, name);
     done = 'renamed';
+  } else if (organizes && action === 'link') {
+    const kind = String(form.get('kind'));
+    if (!KINDS.some((k) => k.kind === kind)) error = 'Pick who the link is for.';
+    else if ((await linksOf(db, id)).length >= 20) error = 'That is twenty links already. Turn some off first.';
+    else await makeLink(db, id, kind as LinkKind, form.get('asks') === 'on');
+    done = 'link';
+  } else if (organizes && action === 'end-link') {
+    await endLink(db, id, String(form.get('token') ?? ''));
+    done = 'link-off';
+  } else if (organizes && action === 'let-in') {
+    const other = String(form.get('household') ?? '');
+    const asking = (await asksOf(db, id)).find((h) => h.id === other);
+    if (asking && (await letIn(db, id, other))) {
+      later(tellLetIn(env, s.society, other));
+      later(tellJoined(env, s.society, asking, s.households.filter((h) => h.accepted && h.id !== household.id).map((h) => h.id)));
+    }
+    done = 'let-in';
+  } else if (organizes && action === 'turn-down') {
+    await turnDown(db, id, String(form.get('household') ?? ''));
+    done = 'turned-down';
   } else if (organizes && action === 'connect') {
     error = await connect(env, s.society, household, String(form.get('webhook') ?? '').slice(0, 400));
     done = 'connected';
@@ -57,9 +84,13 @@ if (s && Astro.request.method === 'POST') {
   if (!error) return Astro.redirect(done ? `${here}?done=${done}` : here, 303);
 }
 const candidates = organizes ? await mayInvite(db, household.id, id) : [];
+const links = organizes ? await linksOf(db, id) : [];
+const asking = organizes ? await Promise.all((await asksOf(db, id)).map(async (h) => ({ ...h, people: (await membersOf(db, h.id)).map((m) => m.personId) }))) : [];
+const name = await namesOf(env, asking.flatMap((h) => h.people));
+const today = local(Date.now() / 1000).day;
 const organizer = s?.households.find((h) => h.id === s.society.organizerId);
 const done = Astro.url.searchParams.get('done');
-const said: Record<string, string> = { joined: 'You are in. Their At Homes are on your week now.', invited: 'Asked. Each Household accepts once.', out: 'Taken out.', renamed: 'Renamed.', connected: 'Connected. A first message is in the channel, and the other Households have been told.', disconnected: 'Disconnected. Nothing more will be posted.' };
+const said: Record<string, string> = { joined: 'You are in. Their At Homes are on your week now.', invited: 'Asked. Each Household accepts once.', out: 'Taken out.', renamed: 'Renamed.', link: 'Here is your link. Send it on.', 'link-off': 'Turned off.', 'let-in': 'They are in, and have been told.', 'turned-down': 'Turned down. They are not told.', connected: 'Connected. A first message is in the channel, and the other Households have been told.', disconnected: 'Disconnected. Nothing more will be posted.' };
 ---
 
 {!s ? (
@@ -92,7 +123,7 @@ const said: Record<string, string> = { joined: 'You are in. Their At Homes are o
             {!h.accepted && <div class="small lt-muted">Yet to accept.</div>}
           </div>
           {organizes && h.id !== household.id && (
-            <form method="post" onsubmit={`return confirm(${JSON.stringify(h.accepted ? 'Take them out of the Society?' : 'Withdraw the invitation?')})`}>
+            <form method="post" onsubmit={`return confirm(${JSON.stringify(h.accepted ? 'Take them out of the Society? Any group chat link is turned off too.' : 'Withdraw the invitation?')})`}>
               <input type="hidden" name="action" value="take-out" /><input type="hidden" name="household" value={h.id} />
               <button class="lt-btn lt-btn-ghost" type="submit">{h.accepted ? 'Take out' : 'Withdraw'}</button>
             </form>
@@ -103,10 +134,51 @@ const said: Record<string, string> = { joined: 'You are in. Their At Homes are o
 
     {organizes && (
       <>
+        {asking.length > 0 && (
+          <section id="asking">
+            <h2 class="section">Asking to join</h2>
+            {asking.map((h) => (
+              <div class="lt-item">
+                <div class="lt-item-main"><span class="pc-name">{h.name}</span><div class="small lt-muted">{h.people.map(name).join(', ')}</div></div>
+                <form method="post" class="row">
+                  <input type="hidden" name="household" value={h.id} />
+                  <button class="lt-btn lt-btn-primary" type="submit" name="action" value="let-in">Let them in</button>
+                  <button class="lt-btn" type="submit" name="action" value="turn-down">Not now</button>
+                </form>
+              </div>
+            ))}
+          </section>
+        )}
+        <section id="links">
+          <h2 class="section">Invite by link</h2>
+          {links.map((l) => (
+            <div>
+              <h3>{KINDS.find((k) => k.kind === l.kind)!.label}</h3>
+              <p class="small lt-muted">Works until {dayWords(local(l.expiresAt).day, today)}{l.kind === 'one' ? ', or until it is used' : ''}.{l.asksFirst && ' They will always ask you first.'}</p>
+              <CopyLink href={Astro.url.origin + u(`/s/${l.token}`)} label={KINDS.find((k) => k.kind === l.kind)!.label} text={`Join ${s.society.name} on Paying Calls`} />
+              <form method="post"><input type="hidden" name="action" value="end-link" /><input type="hidden" name="token" value={l.token} /><button class="lt-btn lt-btn-ghost" type="submit">Turn it off</button></form>
+            </div>
+          ))}
+          <form method="post" class="lt-form" data-form="link">
+            <input type="hidden" name="action" value="link" />
+            {KINDS.map((k, i) => <label class="lt-check pc-check"><input type="radio" name="kind" value={k.kind} checked={i === 0} /><span>{k.label}<br /><span class="small lt-muted">{k.hint}</span></span></label>)}
+            <label class="lt-check pc-check" data-one><input type="checkbox" name="asks" /><span>They always ask us first<br /><span class="small lt-muted">They see "Ask first" on your hours, never that it is just for them.</span></span></label>
+            <p class="small lt-muted">Links last seven days.</p>
+            <div class="lt-actions"><button class="lt-btn lt-btn-primary" type="submit">Make a link</button></div>
+          </form>
+          <script is:inline>
+            {
+              const form = document.querySelector('[data-form=link]');
+              const show = () => { form.querySelector('[data-one]').hidden = form.elements.kind.value !== 'one'; };
+              form.addEventListener('change', show);
+              show();
+            }
+          </script>
+        </section>
         <section>
           <h2 class="section">Bring in</h2>
           {candidates.length === 0 ? (
-            <p>Nobody more to bring in yet. Send friends <a href={u('/household#links')}>your Household's link</a>; once one has left a Card on you, they can be asked here.</p>
+            <p>Nobody more to ask by name yet. Friends you are acquainted with show here; for anyone else, make a link above.</p>
           ) : (
             <form method="post" class="lt-form">
               <input type="hidden" name="action" value="invite" />

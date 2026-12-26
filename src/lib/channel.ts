@@ -1,4 +1,4 @@
-import { getAtHome, nowSeconds, type AtHome, type AtHomeInput, type Household, type Mode, type Society } from './data';
+import { getAtHome, nowSeconds, type AtHome, type AtHomeInput, type Household, type Society } from './data';
 import { plain, post, readWebhook, type Posted, type Webhook } from './discord';
 import { tellConnected, tellDisconnected } from './notices';
 import { WEEKDAYS, areOrIs, clockWords, dateWords, local, spanWords, weekdayOf } from './time';
@@ -6,7 +6,8 @@ import { WEEKDAYS, areOrIs, clockWords, dateWords, local, spanWords, weekdayOf }
 /**
  * What a Society's Discord channel hears (docs/adr/0004): At Homes kept to that Society,
  * as they are set, changed or called off, and nothing else. Never where anyone lives,
- * never who is calling, and never an At Home open to everyone.
+ * never who is calling, never an At Home open to everyone, and never whether to drop in or
+ * ask first, which may differ from one Household to the next (docs/adr/0006).
  */
 
 const hookOf = async (db: D1Database, societyId: string): Promise<Webhook | null> =>
@@ -42,7 +43,6 @@ async function say(env: ToolEnv, societyId: string, content: string): Promise<Po
 
 type Window = Pick<AtHomeInput, 'day' | 'starts' | 'ends'>;
 const who = (name: string) => `**${plain(name)}**`;
-const how = (mode: Mode) => (mode === 'drop-in' ? 'Drop in.' : 'Ask first.');
 /** Always the date: "tomorrow" is wrong to whoever reads the channel a day later. */
 const when = (w: Window) => `${WEEKDAYS[weekdayOf(w.day)]} ${dateWords(w.day)}, ${spanWords(w.starts, w.ends)}`;
 const link = (id: string) => `\n<https://swavely.lol/calls/a/${id}>`;
@@ -53,10 +53,10 @@ export async function postSet(env: ToolEnv, id: string) {
   if (!a?.societyId || a.calledOff) return;
   const { day, clock } = local(nowSeconds());
   const now = a.day === day && a.starts <= clock;
-  await say(env, a.societyId, `${who(a.householdName)} ${now ? `${areOrIs(a.householdName)} at home right now, until ${clockWords(a.ends)}` : `will be at home ${when(a)}`}. ${how(a.mode)}${link(a.id)}`);
+  await say(env, a.societyId, `${who(a.householdName)} ${now ? `${areOrIs(a.householdName)} at home right now, until ${clockWords(a.ends)}` : `will be at home ${when(a)}`}.${link(a.id)}`);
 }
-export async function postHabit(env: ToolEnv, h: Household, s: { weekday: number; starts: string; ends: string; mode: Mode; societyId: string | null }) {
-  if (s.societyId) await say(env, s.societyId, `${who(h.name)} will be at home most ${WEEKDAYS[s.weekday]}s, ${spanWords(s.starts, s.ends)}. ${how(s.mode)}\n<https://swavely.lol/calls>`);
+export async function postHabit(env: ToolEnv, h: Household, s: { weekday: number; starts: string; ends: string; societyId: string | null }) {
+  if (s.societyId) await say(env, s.societyId, `${who(h.name)} will be at home most ${WEEKDAYS[s.weekday]}s, ${spanWords(s.starts, s.ends)}.\n<https://swavely.lol/calls>`);
 }
 export async function postHabitEnded(env: ToolEnv, h: Household, s: { weekday: number; starts: string; ends: string; societyId: string | null }) {
   if (s.societyId) await say(env, s.societyId, `${who(h.name)} won't be at home most ${WEEKDAYS[s.weekday]}s any more (${spanWords(s.starts, s.ends)}).`);
@@ -81,7 +81,7 @@ export async function postChanged(env: ToolEnv, was: AtHome, id: string) {
     if (was.societyId && (a.societyId || moved)) await postCalledOff(env, [was]);
     return postSet(env, id);
   }
-  if (a.societyId && (moved || a.mode !== was.mode)) {
-    await say(env, a.societyId, `${who(a.householdName)} changed their hours. They'll be at home ${when(a)}${moved ? `, not ${when(was)}` : ''}. ${how(a.mode)}${link(a.id)}`);
+  if (a.societyId && moved) {
+    await say(env, a.societyId, `${who(a.householdName)} changed their hours. They'll be at home ${when(a)}, not ${when(was)}.${link(a.id)}`);
   }
 }

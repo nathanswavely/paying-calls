@@ -13,7 +13,7 @@ const env = getEnv();
 const who = me(Astro.locals);
 const { viewer, household } = who;
 const db = env.DB;
-const a = await getAtHome(db, Astro.params.id ?? '');
+const a = await getAtHome(db, Astro.params.id ?? '', household.id);
 const ours = a?.householdId === household.id;
 const allowed = !!a && (ours || (await mayAttend(db, household.id, a.id)));
 if (!allowed) Astro.response.status = 404;

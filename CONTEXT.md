@@ -39,6 +39,11 @@ once. Every Household in it sees every other's At Homes and Direction, later arr
 included, without being Acquainted pair by pair.
 _Avoid_: Circle, group, set, friend list
 
+**Society link**:
+A link its organizer hands out to bring Households into a Society, good for seven days.
+One kind admits a single Household, one admits whoever has it, and one only lets them ask.
+_Avoid_: Invite code, join link, referral
+
 ### Receiving
 
 **At Home**:
@@ -57,13 +62,19 @@ of time. Any one of them can be called off without changing the habit.
 _Avoid_: Recurring event, schedule, series
 
 **Drop-in**:
-Said of an At Home a Caller may come to unannounced.
+Said of an At Home a Caller may come to unannounced, unless theirs is a Household that
+**Always asks first**.
 _Avoid_: Open, walk-in
 
 **Ask-first**:
 Said of an At Home a Caller must ask to come to, and may come to only if a member of
 the Household says they are welcome. An ask nobody answers is a no.
 _Avoid_: By appointment, RSVP, approval
+
+**Always asks first**:
+Said by one Household of another: to that one, every At Home is Ask-first. The other is
+not told.
+_Avoid_: Blocked, restricted, muted
 
 **Call**:
 A Caller's stated intention to visit a Household during one At Home: an announcement

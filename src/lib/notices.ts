@@ -1,7 +1,7 @@
 import { waitUntil } from 'cloudflare:workers';
 import type { Person } from '@swavely-lol/kit/contract';
 import {
-  actingMembers, audienceOf, claimBeginning, nowSeconds, openAtHomes, FOLDS, type AtHome, type Fold, type Household, type Society,
+  actingMembers, audienceOf, claimBeginning, nowSeconds, openAtHomes, whoAlwaysAsks, FOLDS, type AtHome, type Fold, type Household, type Society,
 } from './data';
 import { isPushService, sendPush, type Subscription, type Vapid } from './push';
 import { DAY, areOrIs, capital, clockWords, dayWords, local, spanWords, weeklyDue, whenWords } from './time';
@@ -21,7 +21,7 @@ export const KINDS: KindInfo[] = [
   { kind: 'calls', by: 'push', on: true, orEmail: true, label: 'Someone means to call on us', hint: 'Or asks to, or can no longer come.' },
   { kind: 'answers', by: 'push', on: true, orEmail: true, label: 'An answer to my Call', hint: 'Welcome, not today, or the At Home was called off.' },
   { kind: 'cards', by: 'push', on: true, orEmail: true, label: 'A Card on our Salver', hint: 'Or one of yours returned.' },
-  { kind: 'society', by: 'email', on: true, label: 'Societies', hint: 'An invitation to one, a Household joining one you are in, or one connecting to Discord.' },
+  { kind: 'society', by: 'email', on: true, label: 'Societies', hint: 'An invitation to one, a Household joining or asking to join, or one connecting to Discord.' },
   { kind: 'weekly', by: 'email', on: true, label: 'Who is at home this week', hint: 'Thursday mornings, if anyone is. Off by itself once you have notifications on a device.' },
 ];
 
@@ -92,12 +92,19 @@ const today = () => local(nowSeconds()).day;
 // ------------------------------------------------------------------------- the words
 
 export async function tellNow(env: ToolEnv, a: AtHome) {
-  const people = await actingMembers(env.DB, await audienceOf(env.DB, a));
-  await tell(env, people, 'now', {
-    title: `${a.householdName} ${areOrIs(a.householdName)} at home`,
-    body: `Now, until ${clockWords(a.ends)}. ${a.mode === 'drop-in' ? 'Drop in.' : 'Ask first.'}`,
-    path: P(`/a/${a.id}`), label: 'See the At Home', ttl: a.endsAt - nowSeconds(), tag: a.id,
-  });
+  await tellAtHome(env, a, 'now', `Now, until ${clockWords(a.ends)}.`);
+}
+/** Everyone it is open to, each told Drop in or Ask first as it is for them (docs/adr/0006). */
+async function tellAtHome(env: ToolEnv, a: AtHome, kind: Kind, until: string) {
+  const asks = await whoAlwaysAsks(env.DB, a.householdId);
+  const audience = await audienceOf(env.DB, a);
+  for (const dropIn of [true, false]) {
+    const people = await actingMembers(env.DB, audience.filter((id) => (a.mode === 'drop-in' && !asks.has(id)) === dropIn));
+    await tell(env, people, kind, {
+      title: `${a.householdName} ${areOrIs(a.householdName)} at home`, body: `${until} ${dropIn ? 'Drop in.' : 'Ask first.'}`,
+      path: P(`/a/${a.id}`), label: 'See the At Home', ttl: a.endsAt - nowSeconds(), tag: a.id,
+    });
+  }
 }
 export async function tellCall(env: ToolEnv, a: AtHome, caller: Person, about: string | null) {
   const asks = a.mode === 'ask-first';
@@ -139,12 +146,23 @@ export async function tellInvited(env: ToolEnv, s: Society, organizer: Household
     path: P(`/societies/${s.id}`), label: 'See the invitation',
   });
 }
-export async function tellJoined(env: ToolEnv, s: Society, joined: Household, others: string[]) {
+export async function tellJoined(env: ToolEnv, s: Society, joined: Pick<Household, 'id' | 'name'>, others: string[]) {
   await tell(env, await actingMembers(env.DB, others), 'society', {
     title: `${joined.name} joined ${s.name}`, body: `They now see your At Homes and where to find you, and you see theirs.`, path: P(`/households/${joined.id}`), label: `See ${joined.name}`,
   });
 }
 
+/** Someone with an "ask me first" link would like to be in. */
+export async function tellAsked(env: ToolEnv, s: Society, asking: Household) {
+  await tell(env, await actingMembers(env.DB, [s.organizerId]), 'society', {
+    title: `${asking.name} would like to join ${s.name}`, body: 'They opened your link. They see nothing of who is in it until you let them in.', path: P(`/societies/${s.id}#asking`), label: 'Answer',
+  });
+}
+export async function tellLetIn(env: ToolEnv, s: Society, householdId: string) {
+  await tell(env, await actingMembers(env.DB, [householdId]), 'society', {
+    title: `You're in ${s.name}`, body: 'Their At Homes are on your week now, and they can see yours.', path: P(`/societies/${s.id}`), label: `See ${s.name}`,
+  });
+}
 /** The channel may be read by people outside the Society, so every Household hears of it. */
 export async function tellConnected(env: ToolEnv, s: Society, organizer: Household) {
   const { results } = await env.DB.prepare('SELECT household_id AS id FROM society_households WHERE society_id = ?1 AND accepted_at IS NOT NULL AND household_id <> ?2').bind(s.id, organizer.id).all<{ id: string }>();
@@ -166,11 +184,7 @@ export async function tellDisconnected(env: ToolEnv, societyId: string) {
 export async function tellBeginning(env: ToolEnv): Promise<number> {
   const begun = await claimBeginning(env.DB);
   for (const a of begun) {
-    const people = await actingMembers(env.DB, await audienceOf(env.DB, a));
-    await tell(env, people, 'planned', {
-      title: `${a.householdName} ${areOrIs(a.householdName)} at home`, body: `Until ${clockWords(a.ends)}. ${a.mode === 'drop-in' ? 'Drop in.' : 'Ask first.'}`,
-      path: P(`/a/${a.id}`), label: 'See the At Home', ttl: a.endsAt - nowSeconds(), tag: a.id,
-    });
+    await tellAtHome(env, a, 'planned', `Until ${clockWords(a.ends)}.`);
   }
   return begun.length;
 }
