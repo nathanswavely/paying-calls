@@ -15,34 +15,34 @@ const key = vapidOf(env)?.publicKey ?? '';
 
 <div class="pc-device" data-key={key} data-sw={u('/sw.js')} data-scope={u('/').replace(/\/$/, '')} data-push={u('/push')}>
   <div data-when="iphone" hidden>
-    <p>On an iPhone, notifications work once Paying Calls is on your Home Screen.</p>
+    <p>An iPhone only allows notifications from apps on the Home Screen, so add Paying Calls there first. In Safari:</p>
     <ol class="pc-steps">
       <li>
-        <span>Tap <svg viewBox="0 0 24 24" width="18" height="18" role="img" aria-label="Page Menu, three short lines," fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h11" /></svg> at the left of the address, then <strong>Share</strong> <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2" /></svg>. If you can already see Share, just tap that.</span>
+        <span>Tap <svg viewBox="0 0 24 24" width="18" height="18" role="img" aria-label="Page Menu, three short lines," fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h11" /></svg> at the left of the address, then <strong>Share</strong> <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2" /></svg>. If you can already see Share, tap that.</span>
       </li>
-      <li><span>Tap <strong>View More</strong>, or scroll down, and tap <strong>Add to Home Screen</strong>. Leave <strong>Open as Web App</strong> on, and tap <strong>Add</strong>.</span></li>
-      <li><span>Open <strong>Calls</strong> from your Home Screen. It may ask you to sign in once more; then it will ask about notifications.</span></li>
+      <li><span>Tap <strong>View More</strong>, or scroll down, then tap <strong>Add to Home Screen</strong>. Leave <strong>Open as Web App</strong> on and tap <strong>Add</strong>.</span></li>
+      <li><span>Open <strong>Calls</strong> from your Home Screen. Sign in again if it asks, then tap <strong>Turn on notifications</strong>.</span></li>
     </ol>
   </div>
   <div data-when="android-add" hidden>
-    <p>Put Paying Calls on your Home Screen, so it opens like any other app.</p>
+    <p>Add Paying Calls to your Home Screen and it opens like any other app.</p>
     <button class="lt-btn" type="button" data-do="install" hidden>Add to Home Screen</button>
-    <p class="small lt-muted" data-install-help>Open the browser's menu, the three dots at the top, and tap <strong>Add to Home screen</strong>.</p>
+    <p class="small lt-muted" data-install-help>Tap the three dots at the top of your browser, then <strong>Add to Home screen</strong>.</p>
   </div>
   <div data-when="off" hidden>
-    <p>Hear when a friend is at home right now, when someone means to call, and when a Card arrives.</p>
+    <p>Get a notification when a friend is at home right now, when someone means to call on you, and when a Card arrives.</p>
     <button class="lt-btn lt-btn-primary" type="button" data-do="on">Turn on notifications</button>
   </div>
   <div data-when="on" hidden>
     <p>Notifications are on for this device.</p>
     <div class="row">
-      <button class="lt-btn" type="button" data-do="try">Send me one to try</button>
-      <button class="lt-btn lt-btn-ghost" type="button" data-do="off">Turn them off here</button>
+      <button class="lt-btn" type="button" data-do="try">Send a test notification</button>
+      <button class="lt-btn lt-btn-ghost" type="button" data-do="off">Turn off on this device</button>
     </div>
     <p class="small lt-muted pc-tried" data-tried role="status" hidden></p>
   </div>
-  <p data-when="blocked" hidden>Notifications for this site are blocked. Allow them in your device's settings, then come back here.</p>
-  <p data-when="none" hidden>This browser can't receive notifications, so you will be sent email instead.</p>
+  <p data-when="blocked" hidden>Notifications are blocked for this site. Allow them in your device's settings, then come back to this page.</p>
+  <p data-when="none" hidden>This browser can't show notifications, so Paying Calls will email you instead.</p>
   <p class="small pc-tried" data-problem role="alert" hidden></p>
 </div>
 
@@ -102,14 +102,14 @@ const key = vapidOf(env)?.publicKey ?? '';
         const sub = await within(subOf(box));
         if (!sub || !(await tell(box, { action: 'try', endpoint: sub.endpoint }))) throw new Error('not sent');
         const tried = box.querySelector<HTMLElement>('[data-tried]')!;
-        tried.textContent = "Sent. If nothing appears within a minute, check that notifications are allowed for Calls in your device's settings.";
+        tried.textContent = "Sent. If nothing shows up within a minute, open your device's settings and check that notifications are allowed for Calls.";
         tried.hidden = false;
       } else if (what === 'off') {
         const sub = await within(subOf(box));
         if (sub) { await tell(box, { action: 'off', endpoint: sub.endpoint }); await sub.unsubscribe(); }
       }
     } catch {
-      problem.textContent = "That didn't work. Check the connection and try again.";
+      problem.textContent = "That didn't work. Check your connection and try again.";
       problem.hidden = false;
     } finally {
       button.disabled = false;

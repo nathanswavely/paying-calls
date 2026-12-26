@@ -9,13 +9,13 @@ const next = safeNext(Astro.url.searchParams.get('next'));
 
 <Base title="On your phone" walk={false} nav={false}>
   <h1 class="page">On your phone</h1>
-  <p class="page-lead">So that a friend's "we are at home" reaches you while they still are.</p>
+  <p class="page-lead">Turn on notifications and you'll hear the moment a friend is at home, means to call on you, or leaves you a Card.</p>
   <Device />
   <p class="pc-after"><a class="lt-btn lt-btn-ghost" id="go-on" href={next}>Not now</a></p>
   <script>
     const go = document.getElementById('go-on')!;
     // Remembered when they move on, so coming back from the browser's menu still finds the steps.
     go.addEventListener('click', () => { try { localStorage.setItem('calls-welcomed', '1'); } catch {} });
-    document.addEventListener('calls:on', () => { go.textContent = 'Go on'; try { localStorage.setItem('calls-welcomed', '1'); } catch {} });
+    document.addEventListener('calls:on', () => { go.textContent = 'Continue'; try { localStorage.setItem('calls-welcomed', '1'); } catch {} });
   </script>
 </Base>

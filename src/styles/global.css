@@ -194,6 +194,13 @@ main .pc-tour section[hidden] { display: none; }
 .pc-tour-pair .pc-card:first-child { left: 0; top: 0; }
 .pc-tour-pair .pc-card:last-child { right: 0; bottom: 0; }
 @media (max-height: 620px) {
-  .pc-tour-folds { gap: 0.5rem 0.8rem; }
-  .pc-tour-folds .pc-card { height: 72px; margin-bottom: 0.2rem; }
+  .pc-tour h1 { margin-bottom: 0.4rem; font-size: 1.3rem; }
+  .pc-tour section > p { min-height: 0; font-size: 0.95rem; }
+  .pc-tour-art { flex-basis: 10.5rem; min-height: 10.5rem; }
+  .pc-tour-foot { padding-top: 0.75rem; }
+  .pc-tour .pc-card-big { width: 240px; height: 144px; }
+  .pc-tour-folds { gap: 0.4rem 0.8rem; }
+  .pc-tour-folds .pc-card { height: 58px; margin-bottom: 0.1rem; }
+  .pc-tour-pair { width: 290px; height: 156px; }
+  .pc-tour-pair .pc-card { width: 170px; height: 90px; }
 }

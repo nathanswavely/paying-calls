@@ -201,7 +201,7 @@ async function main() {
   await homer.post('/found', { name: 'The Simpsons' });
   const simpsons = homeOf('p_homer');
   check(!!simpsons && (await homer.get('/')).location?.endsWith('/tour'), 'Homer founds The Simpsons, and is introduced to it all');
-  check((await homer.get('/at-homes')).ok && saw(await homer.get('/tour'), 'Bring back the social call'), 'which stands in the way of nothing else');
+  check((await homer.get('/at-homes')).ok && saw(await homer.get('/tour'), 'bring back the social call'), 'which stands in the way of nothing else');
   check((await homer.post('/tour', {})).location.endsWith('/calls/') && (await homer.get('/')).ok, 'and happens once');
   await homer.post('/found', { name: 'Another' });
   check(one('SELECT count(*) FROM households') === 1, 'and cannot found a second');

@@ -24,16 +24,16 @@ const shown = FOLDS.filter((f) => f.fold !== 'visit');
       <div class="pc-tour-art" aria-hidden="true">
         <span class="pc-card pc-card-big" data-fold="visit"><span class="pc-card-name">Mr. Bingley</span><span class="pc-card-house">Netherfield</span></span>
       </div>
-      <h1 tabindex="-1">Bring back the social call</h1>
-      <p>In another time, friends turned up at the door, stayed a quarter of an hour and carried off all the news. Wouldn't it be nice to do that again?</p>
+      <h1 tabindex="-1">Let's bring back the social call</h1>
+      <p>In another time, we would stop by to say hi during "at home" hours. Let's normalize that again! I built this app to help.</p>
     </section>
 
     <section hidden>
       <div class="pc-tour-art" aria-hidden="true">
         <span class="pc-card pc-card-big"><span class="pc-card-house">The Bennets</span><span class="pc-card-name">At Home</span><span class="pc-card-house">Saturday, two until four</span></span>
       </div>
-      <h1 tabindex="-1">Keep an At Home</h1>
-      <p>Name the hours you will receive. Friends may walk straight in, or must ask first, as you please. When they keep theirs, go and call.</p>
+      <h1 tabindex="-1">Set your hours and availability</h1>
+      <p>Pick a day and a couple of hours as your "at home" when friends can come by. You can set it as "drop in" or "ask first."</p>
     </section>
 
     <section hidden>
@@ -42,8 +42,8 @@ const shown = FOLDS.filter((f) => f.fold !== 'visit');
           {shown.map((f) => <div><CallingCard name="Elizabeth Bennet" fold={f.fold} />{f.means}</div>)}
         </div>
       </div>
-      <h1 tabindex="-1">Leave a Card</h1>
-      <p>Thinking of a friend? Leave a Card from wherever you are. It bears your name and not a word more. Turn down a corner and they will take your meaning.</p>
+      <h1 tabindex="-1">Friends aren't available? Leave a digital "calling card"</h1>
+      <p>A Card tells a friend you're thinking of them. Just like in the Regency era, you can fold a corner if you mean congratulations, sympathy, or that you're going away.</p>
     </section>
 
     <section hidden>
@@ -53,8 +53,8 @@ const shown = FOLDS.filter((f) => f.fold !== 'visit');
           <CallingCard name="Elizabeth Bennet" household="The Bennets" fold="none" />
         </div>
       </div>
-      <h1 tabindex="-1">Make an acquaintance</h1>
-      <p>Send a friend your Household's link. They leave a Card, you return it, and from that day you may call on each other.</p>
+      <h1 tabindex="-1">Different hours for different groups</h1>
+      <p>Invite friends and create "societies" with different at home hours.</p>
     </section>
 
     <div class="pc-tour-foot">
